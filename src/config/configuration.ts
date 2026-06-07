@@ -1,0 +1,17 @@
+export default () => ({
+  nodeEnv: process.env.NODE_ENV || 'development',
+  logLevel: process.env.LOG_LEVEL || 'debug',
+  telegramBotToken: process.env.TELEGRAM_BOT_TOKEN,
+  redis: {
+    host: process.env.REDIS_HOST || 'localhost',
+    port: parseInt(process.env.REDIS_PORT || '6379'),
+    db: parseInt(process.env.REDIS_DB || '0'),
+  },
+  scheduler: {
+    sendAyahHour: parseInt(process.env.SEND_AYAH_HOUR || '9'),
+    sendAyahMinute: parseInt(process.env.SEND_AYAH_MINUTE || '0'),
+  },
+  quranApi: {
+    baseUrl: 'https://api.quran.com/api/v4',
+  },
+});

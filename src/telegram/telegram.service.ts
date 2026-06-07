@@ -1,0 +1,137 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Telegraf } from 'telegraf';
+
+export interface SendMessageOptions {
+  parse_mode?: 'HTML' | 'Markdown' | 'MarkdownV2';
+  reply_markup?: any;
+  disable_web_page_preview?: boolean;
+}
+
+@Injectable()
+export class TelegramService {
+  private readonly logger = new Logger(TelegramService.name);
+  private bot!: Telegraf;
+
+  constructor(private configService: ConfigService) {
+    this.initialize();
+  }
+
+  /**
+   * Initialize Telegraf bot
+   */
+  private initialize() {
+    const token = this.configService.get<string>('telegramBotToken');
+    
+    if (!token) {
+      throw new Error('TELEGRAM_BOT_TOKEN is not defined');
+    }
+
+    this.bot = new Telegraf(token);
+    this.logger.log('✅ Telegraf bot initialized');
+  }
+
+  /**
+   * Get bot instance
+   */
+  getBot(): Telegraf {
+    return this.bot;
+  }
+
+  /**
+   * Send message to user
+   */
+  async sendMessage(
+    chatId: number,
+    text: string,
+    options?: SendMessageOptions,
+  ): Promise<any> {
+    try {
+      const response = await this.bot.telegram.sendMessage(chatId, text, options);
+      this.logger.debug(`Message sent to ${chatId}`);
+      return response;
+    } catch (error) {
+      this.logger.error(`Error sending message to ${chatId}`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Send message to user with keyboard
+   */
+  async sendMessageWithKeyboard(
+    chatId: number,
+    text: string,
+    keyboard: any[],
+  ): Promise<any> {
+    return this.sendMessage(chatId, text, {
+      parse_mode: 'Markdown',
+      reply_markup: {
+        keyboard,
+        resize_keyboard: true,
+        one_time_keyboard: true,
+      },
+    });
+  }
+
+  /**
+   * Send message with inline buttons
+   */
+  async sendMessageWithInlineButtons(
+    chatId: number,
+    text: string,
+    buttons: any[],
+  ): Promise<any> {
+    return this.sendMessage(chatId, text, {
+      parse_mode: 'Markdown',
+      reply_markup: {
+        inline_keyboard: buttons,
+      },
+    });
+  }
+
+  /**
+   * Edit message
+   */
+  async editMessage(
+    chatId: number,
+    messageId: number,
+    text: string,
+    options?: SendMessageOptions,
+  ): Promise<any> {
+    try {
+      return await this.bot.telegram.editMessageText(chatId, messageId, undefined, text, options);
+    } catch (error) {
+      this.logger.error(`Error editing message ${messageId} in chat ${chatId}`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Answer callback query
+   */
+  async answerCallbackQuery(queryId: string, text?: string, showAlert = false): Promise<void> {
+    try {
+      await this.bot.telegram.answerCbQuery(
+        queryId,
+        text,
+        showAlert ? { show_alert: true } : undefined,
+      );
+    } catch (error) {
+      this.logger.error('Error answering callback query', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get bot info
+   */
+  async getBotInfo(): Promise<any> {
+    try {
+      return await this.bot.telegram.getMe();
+    } catch (error) {
+      this.logger.error('Error getting bot info', error);
+      throw error;
+    }
+  }
+}
