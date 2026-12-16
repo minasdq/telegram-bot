@@ -63,17 +63,18 @@ export class TelegramListener {
 
       this.logger.log(`User ${chatId} started the bot`);
 
-      // Get or create user
-      await this.userService.getOrCreateUser(chatId);
+      const user = await this.userService.getOrCreateUser(chatId);
 
-      // Send welcome message
       await ctx.reply(MESSAGES.en.welcome, {
         parse_mode: 'Markdown',
         reply_markup: languageInlineKeyboard(),
       });
+      await this.replyWithMenu(ctx, user.language, this.copy(user.language).menuReady);
     } catch (error) {
       this.logger.error('Error in handleStart', error);
-      await ctx.reply(MESSAGES.en.errorMessage);
+      await ctx.reply(MESSAGES.en.errorMessage, {
+        reply_markup: mainMenuKeyboard(UserLanguage.FARSI),
+      });
     }
   }
 
@@ -110,7 +111,7 @@ export class TelegramListener {
           menuAction.language === UserLanguage.FARSI
             ? MESSAGES.fa.queueAdded
             : MESSAGES.en.queueAdded;
-        await ctx.reply(queueMsg);
+        await this.replyWithMenu(ctx, menuAction.language, queueMsg);
         await this.ayahQueueProducer.addAyahJob(chatId, menuAction.language, 'user_requested');
         return;
       }
@@ -129,10 +130,10 @@ export class TelegramListener {
           ? MESSAGES.fa.invalidCommand
           : MESSAGES.en.invalidCommand;
 
-      await ctx.reply(errorMsg);
+      await this.replyWithMenu(ctx, user.language, errorMsg);
     } catch (error) {
       this.logger.error('Error in handleText', error);
-      await ctx.reply(MESSAGES.en.errorMessage);
+      await this.replyWithMenu(ctx, UserLanguage.FARSI, MESSAGES.fa.errorMessage);
     }
   }
 
@@ -157,11 +158,11 @@ export class TelegramListener {
       const queueMsg =
         user.language === UserLanguage.FARSI ? MESSAGES.fa.queueAdded : MESSAGES.en.queueAdded;
 
-      await ctx.reply(queueMsg);
+      await this.replyWithMenu(ctx, user.language, queueMsg);
       await this.ayahQueueProducer.addAyahJob(chatId, user.language, 'user_requested');
     } catch (error) {
       this.logger.error('Error in handleAyahCommand', error);
-      await ctx.reply(MESSAGES.en.errorMessage);
+      await this.replyWithMenu(ctx, UserLanguage.FARSI, MESSAGES.fa.errorMessage);
     }
   }
 
@@ -176,8 +177,18 @@ export class TelegramListener {
       await this.queueIstikhara(ctx, chatId, user.language);
     } catch (error) {
       this.logger.error('Error in handleIstikharaCommand', error);
-      await ctx.reply(MESSAGES.en.errorMessage);
+      await this.replyWithMenu(ctx, UserLanguage.FARSI, MESSAGES.fa.errorMessage);
     }
+  }
+
+  private copy(language: UserLanguage) {
+    return language === UserLanguage.FARSI ? MESSAGES.fa : MESSAGES.en;
+  }
+
+  private async replyWithMenu(ctx: Context, language: UserLanguage, text: string) {
+    await ctx.reply(text, {
+      reply_markup: mainMenuKeyboard(language),
+    });
   }
 
   private async showMainMenu(ctx: Context, language: UserLanguage) {
@@ -205,6 +216,7 @@ export class TelegramListener {
     await ctx.reply(text, {
       reply_markup: languageInlineKeyboard(),
     });
+    await this.replyWithMenu(ctx, language, this.copy(language).menuReady);
   }
 
   private async queueIstikhara(ctx: Context, chatId: number, language: UserLanguage) {
@@ -215,9 +227,9 @@ export class TelegramListener {
 
     if (ctx.callbackQuery) {
       await ctx.answerCbQuery(queueMsg);
-    } else {
-      await ctx.reply(queueMsg);
     }
+
+    await this.replyWithMenu(ctx, language, queueMsg);
 
     await this.ayahQueueProducer.addAyahJob(chatId, language, 'istikhara');
   }
@@ -258,6 +270,7 @@ export class TelegramListener {
           language === UserLanguage.FARSI ? MESSAGES.fa.queueAdded : MESSAGES.en.queueAdded;
 
         await ctx.answerCbQuery(queueMsg);
+        await this.replyWithMenu(ctx, language, queueMsg);
         await this.ayahQueueProducer.addAyahJob(chatId, language, 'user_requested');
       } else if (data === 'istikhara' || data.startsWith('istikhara:')) {
         const language = this.resolveAyahLanguage(data, user.language);

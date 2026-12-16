@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios, { AxiosInstance } from 'axios';
-import { AyahWithTranslation, SurahData } from './quran.interface';
+import { AyahWithTranslation, IstikharaResult, SurahData } from './quran.interface';
 import { UserLanguage } from '../users/user.interface';
 
 const TRANSLATION_MAP = {
@@ -9,12 +9,9 @@ const TRANSLATION_MAP = {
   [UserLanguage.ENGLISH]: 85,
 };
 
-const TAFSIR_EDITION = {
-  [UserLanguage.FARSI]: 'persian-mokhtasar',
-  [UserLanguage.ENGLISH]: 'en-tafsir-al-mukhtasar',
-};
-
-const TAFSIR_BASE_URL = 'https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@v1.2.3/tafsir';
+const AVINY_ISTIKHARA_URL = 'https://www.aviny.com/fa/%D8%A7%D8%B3%D8%AA%D8%AE%D8%A7%D8%B1%D9%87';
+const ISTIKHARA_PAGE_MIN = 1;
+const ISTIKHARA_PAGE_MAX = 602;
 
 const VERSE_FIELDS = 'text_uthmani,translations';
 const TRANSLATION_FIELDS = 'text';
@@ -143,26 +140,64 @@ export class QuranService {
   }
 
   /**
-   * Concise tafsir in the requested language. Returns null when that verse has no text.
+   * Real Quran istikhara: a random right-hand page, then that page's traditional result.
    */
-  async getTafsir(
-    surahNumber: number,
-    ayahNumber: number,
-    language: UserLanguage,
-  ): Promise<string | null> {
-    const edition = TAFSIR_EDITION[language] || TAFSIR_EDITION[UserLanguage.ENGLISH];
+  async getIstikhara(
+    language: UserLanguage = UserLanguage.FARSI,
+  ): Promise<{ ayah: AyahWithTranslation; result: IstikharaResult }> {
+    let lastError: unknown;
 
-    try {
-      const response = await axios.get<{ text?: string }>(
-        `${TAFSIR_BASE_URL}/${edition}/${surahNumber}/${ayahNumber}.json`,
-        { timeout: 10000 },
-      );
-      const text = cleanPlainText(response.data?.text || '');
-      return text || null;
-    } catch (error) {
-      this.logger.warn(`Tafsir unavailable for ${surahNumber}:${ayahNumber} (${language})`, error);
-      return null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const page = randomIstikharaPage();
+
+      try {
+        const result = await this.fetchIstikharaPage(page);
+        if (!result) {
+          continue;
+        }
+
+        const ayah = await this.getFirstAyahOnPage(page, language);
+        return { ayah, result };
+      } catch (error) {
+        lastError = error;
+        this.logger.warn(`Istikhara attempt failed for page ${page}`, error);
+      }
     }
+
+    this.logger.error('Istikhara unavailable after retries', lastError);
+    throw lastError instanceof Error ? lastError : new Error('Istikhara unavailable');
+  }
+
+  private async fetchIstikharaPage(page: number): Promise<IstikharaResult | null> {
+    const response = await axios.get<string>(`${AVINY_ISTIKHARA_URL}/${page}`, {
+      timeout: 15000,
+      responseType: 'text',
+      headers: {
+        'User-Agent': 'Mozilla/5.0',
+        Accept: 'text/html',
+      },
+    });
+
+    return parseIstikharaHtml(response.data, page);
+  }
+
+  private async getFirstAyahOnPage(
+    page: number,
+    language: UserLanguage,
+  ): Promise<AyahWithTranslation> {
+    const translationId = TRANSLATION_MAP[language] || TRANSLATION_MAP[UserLanguage.ENGLISH];
+    const response = await this.axiosInstance.get<{ verses: any[] }>(
+      `/verses/by_page/${page}?translations=${translationId}&fields=${VERSE_FIELDS}&translation_fields=${TRANSLATION_FIELDS}`,
+    );
+
+    const ayahData = [...(response.data.verses || [])].sort((a, b) => a.id - b.id)[0];
+    if (!ayahData?.verse_key) {
+      throw new Error(`No verse found on page ${page}`);
+    }
+
+    const surahNumber = parseInt(ayahData.verse_key.split(':')[0], 10);
+    const surah = (await this.getSurahs()).find((item) => item.number === surahNumber);
+    return this.mapVerseToAyah(ayahData, surahNumber, surah, language);
   }
 
   /**
@@ -186,17 +221,25 @@ export class QuranService {
   formatIstikharaMessage(
     ayah: AyahWithTranslation,
     language: UserLanguage,
-    tafsir: string | null,
+    result: IstikharaResult,
   ): string {
     const header = language === UserLanguage.FARSI ? '📿 *استخاره*' : '📿 *Istikhara*';
-    const label = language === UserLanguage.FARSI ? 'تعبیر' : 'Interpretation';
-    const missing =
+    const lines =
       language === UserLanguage.FARSI
-        ? '_تعبیر این آیه الان در دسترس نیست._'
-        : '_An interpretation for this verse is not available right now._';
-    const interpretation = tafsir ? escapeMarkdown(clipText(tafsir, 1800)) : missing;
+        ? [
+            `*نتیجه استخاره:* ${escapeMarkdown(result.verdict)}`,
+            `*نتیجه کلی:* ${escapeMarkdown(result.general)}`,
+            `*نتیجه ازدواج:* ${escapeMarkdown(result.marriage)}`,
+            `*نتیجه معامله:* ${escapeMarkdown(result.transaction)}`,
+          ]
+        : [
+            `*Istikhara result:* ${escapeMarkdown(result.verdict)}`,
+            `*Overall:* ${escapeMarkdown(result.general)}`,
+            `*Marriage:* ${escapeMarkdown(result.marriage)}`,
+            `*Transaction:* ${escapeMarkdown(result.transaction)}`,
+          ];
 
-    return `${header}\n\n${this.formatAyahMessage(ayah, language)}\n\n*${label}*\n${interpretation}`;
+    return `${header}\n\n${this.formatAyahMessage(ayah, language)}\n\n${lines.join('\n')}`;
   }
 }
 
@@ -215,13 +258,42 @@ function escapeMarkdown(text: string): string {
   return text.replace(/([_*`\[])/g, '\\$1');
 }
 
-function clipText(text: string, maxLength: number): string {
-  if (text.length <= maxLength) {
-    return text;
+function randomIstikharaPage(): number {
+  const page =
+    Math.floor(Math.random() * (ISTIKHARA_PAGE_MAX - ISTIKHARA_PAGE_MIN + 1)) + ISTIKHARA_PAGE_MIN;
+  return page % 2 === 0 ? page - 1 : page;
+}
+
+function parseIstikharaHtml(html: string, page: number): IstikharaResult | null {
+  const block = html.match(/id="qinfo"[\s\S]*?<div class="qrow d-flex">\s*<button/);
+  if (!block) {
+    return null;
   }
 
-  const slice = text.slice(0, maxLength);
-  const sentenceEnd = Math.max(slice.lastIndexOf('.'), slice.lastIndexOf('۔'));
-  const clipped = sentenceEnd > 400 ? slice.slice(0, sentenceEnd + 1) : slice.trimEnd();
-  return `${clipped}…`;
+  const values = [...block[0].matchAll(/class="value">([^<]*)<\/div>/g)].map((match) =>
+    cleanPlainText(decodeHtml(match[1])),
+  );
+
+  const [surahName, ayahText, verdict, general, marriage, transaction] = values;
+  const ayahNumber = Number(ayahText);
+
+  if (!verdict || !general || !marriage || !transaction || !Number.isInteger(ayahNumber)) {
+    return null;
+  }
+
+  return {
+    page,
+    surahName: surahName || '',
+    ayahNumber,
+    verdict,
+    general,
+    marriage,
+    transaction,
+  };
+}
+
+function decodeHtml(text: string): string {
+  return text
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCharCode(parseInt(code, 16)));
 }

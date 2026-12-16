@@ -28,6 +28,16 @@ export interface SurahData {
   numberOfAyahs: number;
 }
 
+export interface IstikharaResult {
+  page: number;
+  surahName: string;
+  ayahNumber: number;
+  verdict: string;
+  general: string;
+  marriage: string;
+  transaction: string;
+}
+
 export interface QuranApiResponse<T> {
   code: number;
   status: string;

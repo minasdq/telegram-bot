@@ -22,7 +22,7 @@ export class TelegramService {
    */
   private initialize() {
     const token = this.configService.get<string>('telegramBotToken');
-    
+
     if (!token) {
       throw new Error('TELEGRAM_BOT_TOKEN is not defined');
     }
@@ -41,11 +41,7 @@ export class TelegramService {
   /**
    * Send message to user
    */
-  async sendMessage(
-    chatId: number,
-    text: string,
-    options?: SendMessageOptions,
-  ): Promise<any> {
+  async sendMessage(chatId: number, text: string, options?: SendMessageOptions): Promise<any> {
     try {
       const response = await this.bot.telegram.sendMessage(chatId, text, options);
       this.logger.debug(`Message sent to ${chatId}`);
@@ -59,17 +55,14 @@ export class TelegramService {
   /**
    * Send message to user with keyboard
    */
-  async sendMessageWithKeyboard(
-    chatId: number,
-    text: string,
-    keyboard: any[],
-  ): Promise<any> {
+  async sendMessageWithKeyboard(chatId: number, text: string, keyboard: any[]): Promise<any> {
     return this.sendMessage(chatId, text, {
       parse_mode: 'Markdown',
       reply_markup: {
         keyboard,
         resize_keyboard: true,
-        one_time_keyboard: true,
+        one_time_keyboard: false,
+        is_persistent: true,
       },
     });
   }
@@ -77,11 +70,7 @@ export class TelegramService {
   /**
    * Send message with inline buttons
    */
-  async sendMessageWithInlineButtons(
-    chatId: number,
-    text: string,
-    buttons: any[],
-  ): Promise<any> {
+  async sendMessageWithInlineButtons(chatId: number, text: string, buttons: any[]): Promise<any> {
     return this.sendMessage(chatId, text, {
       parse_mode: 'Markdown',
       reply_markup: {

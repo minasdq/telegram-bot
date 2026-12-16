@@ -26,19 +26,13 @@ export class AyahQueueConsumer {
     try {
       this.logger.log(`Processing ${type} Ayah job for user ${chatId} in language ${language}`);
 
-      // Get random Ayah with translation
-      const ayah = await this.quranService.getRandomAyah(language);
-
-      let message = this.quranService.formatAyahMessage(ayah, language);
-
-      if (type === 'istikhara') {
-        const tafsir = await this.quranService.getTafsir(
-          ayah.ayah.surah.number,
-          ayah.ayah.numberInSurah,
-          language,
-        );
-        message = this.quranService.formatIstikharaMessage(ayah, language, tafsir);
-      }
+      const message =
+        type === 'istikhara'
+          ? await this.formatIstikhara(language)
+          : this.quranService.formatAyahMessage(
+              await this.quranService.getRandomAyah(language),
+              language,
+            );
 
       await this.telegramService.sendMessage(chatId, message, {
         parse_mode: 'Markdown',
@@ -51,5 +45,10 @@ export class AyahQueueConsumer {
       this.logger.error(`Error processing Ayah job for user ${chatId}`, error);
       throw error;
     }
+  }
+
+  private async formatIstikhara(language: AyahQueueJob['language']): Promise<string> {
+    const { ayah, result } = await this.quranService.getIstikhara(language);
+    return this.quranService.formatIstikharaMessage(ayah, language, result);
   }
 }

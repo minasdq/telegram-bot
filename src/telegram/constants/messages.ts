@@ -82,6 +82,7 @@ export function mainMenuKeyboard(language: UserLanguage) {
       [{ text: labels.newAyah }, { text: labels.istikhara }, { text: labels.changeLanguage }],
     ],
     resize_keyboard: true,
+    one_time_keyboard: false,
     is_persistent: true,
   };
 }
