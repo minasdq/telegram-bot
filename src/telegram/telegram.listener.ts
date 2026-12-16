@@ -3,7 +3,7 @@ import { UserService } from '../users/user.service';
 import { AyahQueueProducer } from '../queue/producers/ayah-queue.producer';
 import { Context, Telegraf } from 'telegraf';
 import { UserLanguage } from '../users/user.interface';
-import { MESSAGES, BUTTONS } from './constants/messages';
+import { MESSAGES, BUTTONS, actionKeyboard } from './constants/messages';
 
 @Injectable()
 export class TelegramListener {
@@ -20,6 +20,16 @@ export class TelegramListener {
   registerHandlers(bot: Telegraf) {
     // Start command
     bot.start(this.handleStart.bind(this));
+    bot.command('ayah', (ctx) => this.handleAyahCommand(ctx));
+    bot.command('estekhare', (ctx) => this.handleIstikharaCommand(ctx));
+
+    void bot.telegram
+      .setMyCommands([
+        { command: 'start', description: 'شروع / Start' },
+        { command: 'ayah', description: 'دریافت آیه' },
+        { command: 'estekhare', description: 'استخاره' },
+      ])
+      .catch((error) => this.logger.error('Failed to set bot commands', error));
 
     // Message handler
     bot.on('text', this.handleText.bind(this));
@@ -94,9 +104,16 @@ export class TelegramListener {
       // Ensure user exists
       const user = await this.userService.getOrCreateUser(chatId);
 
-      // Check for commands
-      if (text.toLowerCase().startsWith('/start')) {
-        return this.handleStart(ctx);
+      if (text.toLowerCase().startsWith('/')) {
+        if (text.toLowerCase().startsWith('/start')) {
+          return this.handleStart(ctx);
+        }
+        return;
+      }
+
+      const normalized = text.trim();
+      if (normalized === 'استخاره' || normalized.toLowerCase() === 'istikhara') {
+        return this.queueIstikhara(ctx, chatId, user.language);
       }
 
       // For any other text, inform user
@@ -120,6 +137,55 @@ export class TelegramListener {
     }
 
     return fallback;
+  }
+
+  private async handleAyahCommand(ctx: Context) {
+    try {
+      const chatId = ctx.chat?.id;
+      if (!chatId) {
+        return;
+      }
+
+      const user = await this.userService.getOrCreateUser(chatId);
+      const queueMsg =
+        user.language === UserLanguage.FARSI ? MESSAGES.fa.queueAdded : MESSAGES.en.queueAdded;
+
+      await ctx.reply(queueMsg);
+      await this.ayahQueueProducer.addAyahJob(chatId, user.language, 'user_requested');
+    } catch (error) {
+      this.logger.error('Error in handleAyahCommand', error);
+      await ctx.reply(MESSAGES.en.errorMessage);
+    }
+  }
+
+  private async handleIstikharaCommand(ctx: Context) {
+    try {
+      const chatId = ctx.chat?.id;
+      if (!chatId) {
+        return;
+      }
+
+      const user = await this.userService.getOrCreateUser(chatId);
+      await this.queueIstikhara(ctx, chatId, user.language);
+    } catch (error) {
+      this.logger.error('Error in handleIstikharaCommand', error);
+      await ctx.reply(MESSAGES.en.errorMessage);
+    }
+  }
+
+  private async queueIstikhara(ctx: Context, chatId: number, language: UserLanguage) {
+    await this.userService.setUserLanguage(chatId, language);
+
+    const queueMsg =
+      language === UserLanguage.FARSI ? MESSAGES.fa.istikharaQueued : MESSAGES.en.istikharaQueued;
+
+    if (ctx.callbackQuery) {
+      await ctx.answerCbQuery(queueMsg);
+    } else {
+      await ctx.reply(queueMsg);
+    }
+
+    await this.ayahQueueProducer.addAyahJob(chatId, language, 'istikhara');
   }
 
   /**
@@ -149,6 +215,7 @@ export class TelegramListener {
 
         await ctx.editMessageText(MESSAGES.fa.languageSelected, {
           parse_mode: 'Markdown',
+          reply_markup: actionKeyboard(UserLanguage.FARSI),
         });
       } else if (data === 'lang_en') {
         user = await this.userService.setUserLanguage(chatId, UserLanguage.ENGLISH);
@@ -163,6 +230,7 @@ export class TelegramListener {
 
         await ctx.editMessageText(MESSAGES.en.languageSelected, {
           parse_mode: 'Markdown',
+          reply_markup: actionKeyboard(UserLanguage.ENGLISH),
         });
       } else if (data === 'send_another_ayah' || data.startsWith('send_another_ayah:')) {
         const language = this.resolveAyahLanguage(data, user.language);
@@ -174,6 +242,9 @@ export class TelegramListener {
 
         await ctx.answerCbQuery(queueMsg);
         await this.ayahQueueProducer.addAyahJob(chatId, language, 'user_requested');
+      } else if (data === 'istikhara' || data.startsWith('istikhara:')) {
+        const language = this.resolveAyahLanguage(data, user.language);
+        await this.queueIstikhara(ctx, chatId, language);
       }
     } catch (error) {
       this.logger.error('Error in handleCallbackQuery', error);

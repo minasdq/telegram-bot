@@ -17,7 +17,7 @@ export class AyahQueueProducer {
   async addAyahJob(
     chatId: number,
     language: UserLanguage,
-    type: 'daily' | 'user_requested' = 'user_requested',
+    type: 'daily' | 'user_requested' | 'istikhara' = 'user_requested',
     delay = 0,
   ): Promise<any> {
     try {
