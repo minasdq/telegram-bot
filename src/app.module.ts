@@ -21,8 +21,10 @@ import { SchedulerModule } from './scheduler/scheduler.module';
     BullModule.forRoot({
       redis: {
         host: process.env.REDIS_HOST || 'localhost',
-        port: parseInt(process.env.REDIS_PORT || '6379'),
-        db: parseInt(process.env.REDIS_DB || '0'),
+        port: Number(process.env.REDIS_PORT || 6379),
+        username: process.env.REDIS_USERNAME,
+        password: process.env.REDIS_PASSWORD,
+        db: Number(process.env.REDIS_DB || 0),
       },
     }),
     UsersModule,
