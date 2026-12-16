@@ -5,8 +5,7 @@ import { QuranService } from '../../quran/quran.service';
 import { TelegramService } from '../../telegram/telegram.service';
 import { AyahQueueJob } from '../interfaces/queue.interface';
 import { AYAH_QUEUE_NAME } from '../queue.constants';
-import { UserLanguage } from '../../users/user.interface';
-import { actionKeyboard, MESSAGES } from '../../telegram/constants/messages';
+import { mainMenuKeyboard } from '../../telegram/constants/messages';
 
 @Processor(AYAH_QUEUE_NAME)
 export class AyahQueueConsumer {
@@ -30,16 +29,20 @@ export class AyahQueueConsumer {
       // Get random Ayah with translation
       const ayah = await this.quranService.getRandomAyah(language);
 
-      const ayahMessage = this.quranService.formatAyahMessage(ayah, language);
-      const copy = language === UserLanguage.FARSI ? MESSAGES.fa : MESSAGES.en;
-      const message =
-        type === 'istikhara'
-          ? `${copy.istikharaHeader}\n\n${ayahMessage}\n\n${copy.istikharaNote}`
-          : ayahMessage;
+      let message = this.quranService.formatAyahMessage(ayah, language);
+
+      if (type === 'istikhara') {
+        const tafsir = await this.quranService.getTafsir(
+          ayah.ayah.surah.number,
+          ayah.ayah.numberInSurah,
+          language,
+        );
+        message = this.quranService.formatIstikharaMessage(ayah, language, tafsir);
+      }
 
       await this.telegramService.sendMessage(chatId, message, {
         parse_mode: 'Markdown',
-        reply_markup: actionKeyboard(language),
+        reply_markup: mainMenuKeyboard(language),
       });
 
       this.logger.log(`Ayah sent successfully to user ${chatId}`);

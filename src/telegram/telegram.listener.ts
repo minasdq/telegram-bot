@@ -3,7 +3,12 @@ import { UserService } from '../users/user.service';
 import { AyahQueueProducer } from '../queue/producers/ayah-queue.producer';
 import { Context, Telegraf } from 'telegraf';
 import { UserLanguage } from '../users/user.interface';
-import { MESSAGES, BUTTONS, actionKeyboard } from './constants/messages';
+import {
+  MESSAGES,
+  languageInlineKeyboard,
+  mainMenuKeyboard,
+  matchMenuAction,
+} from './constants/messages';
 
 @Injectable()
 export class TelegramListener {
@@ -64,20 +69,7 @@ export class TelegramListener {
       // Send welcome message
       await ctx.reply(MESSAGES.en.welcome, {
         parse_mode: 'Markdown',
-        reply_markup: {
-          inline_keyboard: [
-            [
-              {
-                text: BUTTONS.fa.farsi,
-                callback_data: 'lang_fa',
-              },
-              {
-                text: BUTTONS.en.english,
-                callback_data: 'lang_en',
-              },
-            ],
-          ],
-        },
+        reply_markup: languageInlineKeyboard(),
       });
     } catch (error) {
       this.logger.error('Error in handleStart', error);
@@ -111,9 +103,24 @@ export class TelegramListener {
         return;
       }
 
-      const normalized = text.trim();
-      if (normalized === 'استخاره' || normalized.toLowerCase() === 'istikhara') {
-        return this.queueIstikhara(ctx, chatId, user.language);
+      const menuAction = matchMenuAction(text);
+      if (menuAction?.action === 'ayah') {
+        await this.userService.setUserLanguage(chatId, menuAction.language);
+        const queueMsg =
+          menuAction.language === UserLanguage.FARSI
+            ? MESSAGES.fa.queueAdded
+            : MESSAGES.en.queueAdded;
+        await ctx.reply(queueMsg);
+        await this.ayahQueueProducer.addAyahJob(chatId, menuAction.language, 'user_requested');
+        return;
+      }
+
+      if (menuAction?.action === 'istikhara') {
+        return this.queueIstikhara(ctx, chatId, menuAction.language);
+      }
+
+      if (menuAction?.action === 'language') {
+        return this.promptLanguage(ctx, menuAction.language);
       }
 
       // For any other text, inform user
@@ -173,6 +180,33 @@ export class TelegramListener {
     }
   }
 
+  private async showMainMenu(ctx: Context, language: UserLanguage) {
+    const copy = language === UserLanguage.FARSI ? MESSAGES.fa : MESSAGES.en;
+
+    if (ctx.callbackQuery) {
+      await ctx
+        .editMessageText(copy.languageSelected, {
+          reply_markup: { inline_keyboard: [] },
+        })
+        .catch((error) => {
+          this.logger.debug('Could not update language message', error);
+        });
+    }
+
+    await ctx.reply(copy.menuReady, {
+      reply_markup: mainMenuKeyboard(language),
+    });
+  }
+
+  private async promptLanguage(ctx: Context, language: UserLanguage) {
+    const text =
+      language === UserLanguage.FARSI ? MESSAGES.fa.chooseLanguage : MESSAGES.en.chooseLanguage;
+
+    await ctx.reply(text, {
+      reply_markup: languageInlineKeyboard(),
+    });
+  }
+
   private async queueIstikhara(ctx: Context, chatId: number, language: UserLanguage) {
     await this.userService.setUserLanguage(chatId, language);
 
@@ -210,28 +244,11 @@ export class TelegramListener {
       if (data === 'lang_fa') {
         user = await this.userService.setUserLanguage(chatId, UserLanguage.FARSI);
         await ctx.answerCbQuery('✅ زبان فارسی انتخاب شد');
-
-        await this.ayahQueueProducer.addAyahJob(chatId, UserLanguage.FARSI, 'user_requested', 2000);
-
-        await ctx.editMessageText(MESSAGES.fa.languageSelected, {
-          parse_mode: 'Markdown',
-          reply_markup: actionKeyboard(UserLanguage.FARSI),
-        });
+        await this.showMainMenu(ctx, UserLanguage.FARSI);
       } else if (data === 'lang_en') {
         user = await this.userService.setUserLanguage(chatId, UserLanguage.ENGLISH);
         await ctx.answerCbQuery('✅ English selected');
-
-        await this.ayahQueueProducer.addAyahJob(
-          chatId,
-          UserLanguage.ENGLISH,
-          'user_requested',
-          2000,
-        );
-
-        await ctx.editMessageText(MESSAGES.en.languageSelected, {
-          parse_mode: 'Markdown',
-          reply_markup: actionKeyboard(UserLanguage.ENGLISH),
-        });
+        await this.showMainMenu(ctx, UserLanguage.ENGLISH);
       } else if (data === 'send_another_ayah' || data.startsWith('send_another_ayah:')) {
         const language = this.resolveAyahLanguage(data, user.language);
 

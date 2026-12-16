@@ -9,6 +9,13 @@ const TRANSLATION_MAP = {
   [UserLanguage.ENGLISH]: 85,
 };
 
+const TAFSIR_EDITION = {
+  [UserLanguage.FARSI]: 'persian-mokhtasar',
+  [UserLanguage.ENGLISH]: 'en-tafsir-al-mukhtasar',
+};
+
+const TAFSIR_BASE_URL = 'https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@v1.2.3/tafsir';
+
 const VERSE_FIELDS = 'text_uthmani,translations';
 const TRANSLATION_FIELDS = 'text';
 
@@ -136,20 +143,85 @@ export class QuranService {
   }
 
   /**
+   * Concise tafsir in the requested language. Returns null when that verse has no text.
+   */
+  async getTafsir(
+    surahNumber: number,
+    ayahNumber: number,
+    language: UserLanguage,
+  ): Promise<string | null> {
+    const edition = TAFSIR_EDITION[language] || TAFSIR_EDITION[UserLanguage.ENGLISH];
+
+    try {
+      const response = await axios.get<{ text?: string }>(
+        `${TAFSIR_BASE_URL}/${edition}/${surahNumber}/${ayahNumber}.json`,
+        { timeout: 10000 },
+      );
+      const text = cleanPlainText(response.data?.text || '');
+      return text || null;
+    } catch (error) {
+      this.logger.warn(`Tafsir unavailable for ${surahNumber}:${ayahNumber} (${language})`, error);
+      return null;
+    }
+  }
+
+  /**
    * Format Ayah for display
    */
   formatAyahMessage(ayah: AyahWithTranslation, language: UserLanguage): string {
     const surahName =
       language === UserLanguage.FARSI ? ayah.ayah.surah.name : ayah.ayah.surah.englishName;
-    const ayahRef = `${surahName} ${ayah.ayah.numberInSurah}`;
+    const ayahRef = `${surahName} ${ayah.ayah.surah.number}:${ayah.ayah.numberInSurah}`;
 
-    let message = `📖 *${ayahRef}*\n\n`;
-    message += `${ayah.ayah.text}\n\n`;
+    let message = `📖 *${escapeMarkdown(ayahRef)}*\n\n`;
+    message += `${escapeMarkdown(ayah.ayah.text)}\n\n`;
 
     if (ayah.translation) {
-      message += `_${ayah.translation.text}_`;
+      message += `_${escapeMarkdown(cleanPlainText(ayah.translation.text))}_`;
     }
 
     return message;
   }
+
+  formatIstikharaMessage(
+    ayah: AyahWithTranslation,
+    language: UserLanguage,
+    tafsir: string | null,
+  ): string {
+    const header = language === UserLanguage.FARSI ? '📿 *استخاره*' : '📿 *Istikhara*';
+    const label = language === UserLanguage.FARSI ? 'تعبیر' : 'Interpretation';
+    const missing =
+      language === UserLanguage.FARSI
+        ? '_تعبیر این آیه الان در دسترس نیست._'
+        : '_An interpretation for this verse is not available right now._';
+    const interpretation = tafsir ? escapeMarkdown(clipText(tafsir, 1800)) : missing;
+
+    return `${header}\n\n${this.formatAyahMessage(ayah, language)}\n\n*${label}*\n${interpretation}`;
+  }
+}
+
+function cleanPlainText(text: string): string {
+  return text
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function escapeMarkdown(text: string): string {
+  return text.replace(/([_*`\[])/g, '\\$1');
+}
+
+function clipText(text: string, maxLength: number): string {
+  if (text.length <= maxLength) {
+    return text;
+  }
+
+  const slice = text.slice(0, maxLength);
+  const sentenceEnd = Math.max(slice.lastIndexOf('.'), slice.lastIndexOf('۔'));
+  const clipped = sentenceEnd > 400 ? slice.slice(0, sentenceEnd + 1) : slice.trimEnd();
+  return `${clipped}…`;
 }
