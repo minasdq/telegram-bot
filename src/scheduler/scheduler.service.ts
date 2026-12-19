@@ -4,7 +4,6 @@ import { CronJob } from 'cron';
 import { ConfigService } from '@nestjs/config';
 import { UserService } from '../users/user.service';
 import { AyahQueueProducer } from '../queue/producers/ayah-queue.producer';
-import { UserLanguage } from '../users/user.interface';
 
 @Injectable()
 export class SchedulerService implements OnModuleInit {
@@ -52,26 +51,8 @@ export class SchedulerService implements OnModuleInit {
 
       this.logger.log(`Broadcasting to ${allUsers.length} users`);
 
-      const farsiUsers = allUsers.filter((u) => u.language === UserLanguage.FARSI);
-      const englishUsers = allUsers.filter((u) => u.language === UserLanguage.ENGLISH);
-
-      if (farsiUsers.length > 0) {
-        await this.ayahQueueProducer.broadcastAyah(
-          farsiUsers.map((u) => u.chatId),
-          UserLanguage.FARSI,
-          0,
-        );
-        this.logger.log(`Daily Ayah broadcast to ${farsiUsers.length} Farsi users`);
-      }
-
-      if (englishUsers.length > 0) {
-        await this.ayahQueueProducer.broadcastAyah(
-          englishUsers.map((u) => u.chatId),
-          UserLanguage.ENGLISH,
-          1000,
-        );
-        this.logger.log(`Daily Ayah broadcast to ${englishUsers.length} English users`);
-      }
+      await this.ayahQueueProducer.broadcastAyah(allUsers.map((user) => user.chatId));
+      this.logger.log(`Daily Persian Ayah broadcast to ${allUsers.length} users`);
 
       this.logger.log('Daily Ayah broadcast completed');
     } catch (error) {

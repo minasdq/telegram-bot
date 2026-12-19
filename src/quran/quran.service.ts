@@ -2,12 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios, { AxiosInstance } from 'axios';
 import { AyahWithTranslation, IstikharaResult, SurahData } from './quran.interface';
-import { UserLanguage } from '../users/user.interface';
 
-const TRANSLATION_MAP = {
-  [UserLanguage.FARSI]: 135,
-  [UserLanguage.ENGLISH]: 85,
-};
+const PERSIAN_TRANSLATION_ID = 135;
 
 const AVINY_ISTIKHARA_URL = 'https://www.aviny.com/fa/%D8%A7%D8%B3%D8%AA%D8%AE%D8%A7%D8%B1%D9%87';
 const ISTIKHARA_PAGE_MIN = 1;
@@ -61,13 +57,12 @@ export class QuranService {
   /**
    * Get random Ayah with translation
    */
-  async getRandomAyah(language: UserLanguage = UserLanguage.ENGLISH): Promise<AyahWithTranslation> {
+  async getRandomAyah(): Promise<AyahWithTranslation> {
     try {
       const surahs = await this.getSurahs();
-      const translationId = TRANSLATION_MAP[language] || TRANSLATION_MAP[UserLanguage.ENGLISH];
 
       const response = await this.axiosInstance.get<{ verse: any }>(
-        `/verses/random?translations=${translationId}&fields=${VERSE_FIELDS}&translation_fields=${TRANSLATION_FIELDS}`,
+        `/verses/random?translations=${PERSIAN_TRANSLATION_ID}&fields=${VERSE_FIELDS}&translation_fields=${TRANSLATION_FIELDS}`,
       );
 
       const ayahData = response.data.verse;
@@ -78,7 +73,7 @@ export class QuranService {
       const surahNumber = parseInt(ayahData.verse_key.split(':')[0], 10);
       const surah = surahs.find((s) => s.number === surahNumber);
 
-      return this.mapVerseToAyah(ayahData, surahNumber, surah, language);
+      return this.mapVerseToAyah(ayahData, surahNumber, surah);
     } catch (error) {
       this.logger.error('Error fetching random Ayah', error);
       throw error;
@@ -91,13 +86,10 @@ export class QuranService {
   async getAyahByReference(
     surahNumber: number,
     ayahNumber: number,
-    language: UserLanguage,
   ): Promise<AyahWithTranslation> {
     try {
-      const translationId = TRANSLATION_MAP[language] || TRANSLATION_MAP[UserLanguage.ENGLISH];
-
       const response = await this.axiosInstance.get<{ verse: any }>(
-        `/verses/by_key/${surahNumber}:${ayahNumber}?translations=${translationId}&fields=${VERSE_FIELDS}&translation_fields=${TRANSLATION_FIELDS}`,
+        `/verses/by_key/${surahNumber}:${ayahNumber}?translations=${PERSIAN_TRANSLATION_ID}&fields=${VERSE_FIELDS}&translation_fields=${TRANSLATION_FIELDS}`,
       );
 
       const ayahData = response.data.verse;
@@ -106,7 +98,7 @@ export class QuranService {
       }
 
       const surah = (await this.getSurahs()).find((s) => s.number === surahNumber);
-      return this.mapVerseToAyah(ayahData, surahNumber, surah, language);
+      return this.mapVerseToAyah(ayahData, surahNumber, surah);
     } catch (error) {
       this.logger.error('Error fetching Ayah by reference', error);
       throw error;
@@ -117,7 +109,6 @@ export class QuranService {
     ayahData: any,
     surahNumber: number,
     surah: SurahData | undefined,
-    language: UserLanguage,
   ): AyahWithTranslation {
     return {
       ayah: {
@@ -133,7 +124,7 @@ export class QuranService {
       translation: ayahData.translations?.[0]
         ? {
             text: ayahData.translations[0].text,
-            language: language,
+            language: 'fa',
           }
         : undefined,
     };
@@ -142,9 +133,7 @@ export class QuranService {
   /**
    * Real Quran istikhara: a random right-hand page, then that page's traditional result.
    */
-  async getIstikhara(
-    language: UserLanguage = UserLanguage.FARSI,
-  ): Promise<{ ayah: AyahWithTranslation; result: IstikharaResult }> {
+  async getIstikhara(): Promise<{ ayah: AyahWithTranslation; result: IstikharaResult }> {
     let lastError: unknown;
 
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -156,7 +145,7 @@ export class QuranService {
           continue;
         }
 
-        const ayah = await this.getFirstAyahOnPage(page, language);
+        const ayah = await this.getFirstAyahOnPage(page);
         return { ayah, result };
       } catch (error) {
         lastError = error;
@@ -181,13 +170,9 @@ export class QuranService {
     return parseIstikharaHtml(response.data, page);
   }
 
-  private async getFirstAyahOnPage(
-    page: number,
-    language: UserLanguage,
-  ): Promise<AyahWithTranslation> {
-    const translationId = TRANSLATION_MAP[language] || TRANSLATION_MAP[UserLanguage.ENGLISH];
+  private async getFirstAyahOnPage(page: number): Promise<AyahWithTranslation> {
     const response = await this.axiosInstance.get<{ verses: any[] }>(
-      `/verses/by_page/${page}?translations=${translationId}&fields=${VERSE_FIELDS}&translation_fields=${TRANSLATION_FIELDS}`,
+      `/verses/by_page/${page}?translations=${PERSIAN_TRANSLATION_ID}&fields=${VERSE_FIELDS}&translation_fields=${TRANSLATION_FIELDS}`,
     );
 
     const ayahData = [...(response.data.verses || [])].sort((a, b) => a.id - b.id)[0];
@@ -197,15 +182,14 @@ export class QuranService {
 
     const surahNumber = parseInt(ayahData.verse_key.split(':')[0], 10);
     const surah = (await this.getSurahs()).find((item) => item.number === surahNumber);
-    return this.mapVerseToAyah(ayahData, surahNumber, surah, language);
+    return this.mapVerseToAyah(ayahData, surahNumber, surah);
   }
 
   /**
    * Format Ayah for display
    */
-  formatAyahMessage(ayah: AyahWithTranslation, language: UserLanguage): string {
-    const surahName =
-      language === UserLanguage.FARSI ? ayah.ayah.surah.name : ayah.ayah.surah.englishName;
+  formatAyahMessage(ayah: AyahWithTranslation): string {
+    const surahName = ayah.ayah.surah.name;
     const ayahRef = `${surahName} ${ayah.ayah.surah.number}:${ayah.ayah.numberInSurah}`;
 
     let message = `📖 *${escapeMarkdown(ayahRef)}*\n\n`;
@@ -220,26 +204,17 @@ export class QuranService {
 
   formatIstikharaMessage(
     ayah: AyahWithTranslation,
-    language: UserLanguage,
     result: IstikharaResult,
   ): string {
-    const header = language === UserLanguage.FARSI ? '📿 *استخاره*' : '📿 *Istikhara*';
-    const lines =
-      language === UserLanguage.FARSI
-        ? [
-            `*نتیجه استخاره:* ${escapeMarkdown(result.verdict)}`,
-            `*نتیجه کلی:* ${escapeMarkdown(result.general)}`,
-            `*نتیجه ازدواج:* ${escapeMarkdown(result.marriage)}`,
-            `*نتیجه معامله:* ${escapeMarkdown(result.transaction)}`,
-          ]
-        : [
-            `*Istikhara result:* ${escapeMarkdown(result.verdict)}`,
-            `*Overall:* ${escapeMarkdown(result.general)}`,
-            `*Marriage:* ${escapeMarkdown(result.marriage)}`,
-            `*Transaction:* ${escapeMarkdown(result.transaction)}`,
-          ];
+    const header = '📿 *استخاره*';
+    const lines = [
+      `*نتیجه استخاره:* ${escapeMarkdown(result.verdict)}`,
+      `*نتیجه کلی:* ${escapeMarkdown(result.general)}`,
+      `*نتیجه ازدواج:* ${escapeMarkdown(result.marriage)}`,
+      `*نتیجه معامله:* ${escapeMarkdown(result.transaction)}`,
+    ];
 
-    return `${header}\n\n${this.formatAyahMessage(ayah, language)}\n\n${lines.join('\n')}`;
+    return `${header}\n\n${this.formatAyahMessage(ayah)}\n\n${lines.join('\n')}`;
   }
 }
 

@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { UserSession, UserLanguage } from './user.interface';
+import { UserSession } from './user.interface';
 
 @Injectable()
 export class UserService {
@@ -18,26 +18,12 @@ export class UserService {
 
     const user: UserSession = {
       chatId: normalizedChatId,
-      language: UserLanguage.ENGLISH,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
 
     this.users.set(normalizedChatId, user);
     this.logger.log(`New user created: ${normalizedChatId}`);
-    return user;
-  }
-
-  /**
-   * Update user language preference
-   */
-  async setUserLanguage(chatId: number, language: UserLanguage): Promise<UserSession> {
-    const normalizedChatId = Number(chatId);
-    const user = await this.getOrCreateUser(normalizedChatId);
-    user.language = language;
-    user.updatedAt = new Date();
-    this.users.set(normalizedChatId, user);
-    this.logger.log(`User ${normalizedChatId} language updated to ${language}`);
     return user;
   }
 
@@ -53,13 +39,6 @@ export class UserService {
    */
   async getAllUsers(): Promise<UserSession[]> {
     return Array.from(this.users.values());
-  }
-
-  /**
-   * Get users by language
-   */
-  async getUsersByLanguage(language: UserLanguage): Promise<UserSession[]> {
-    return Array.from(this.users.values()).filter((u) => u.language === language);
   }
 
   /**

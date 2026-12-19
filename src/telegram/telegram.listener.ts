@@ -2,13 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { UserService } from '../users/user.service';
 import { AyahQueueProducer } from '../queue/producers/ayah-queue.producer';
 import { Context, Telegraf } from 'telegraf';
-import { UserLanguage } from '../users/user.interface';
-import {
-  MESSAGES,
-  languageInlineKeyboard,
-  mainMenuKeyboard,
-  matchMenuAction,
-} from './constants/messages';
+import { MESSAGES, mainMenuKeyboard, matchMenuAction } from './constants/messages';
 
 @Injectable()
 export class TelegramListener {
@@ -63,17 +57,15 @@ export class TelegramListener {
 
       this.logger.log(`User ${chatId} started the bot`);
 
-      const user = await this.userService.getOrCreateUser(chatId);
-
-      await ctx.reply(MESSAGES.en.welcome, {
+      await this.userService.getOrCreateUser(chatId);
+      await ctx.reply(MESSAGES.fa.welcome, {
         parse_mode: 'Markdown',
-        reply_markup: languageInlineKeyboard(),
+        reply_markup: mainMenuKeyboard(),
       });
-      await this.replyWithMenu(ctx, user.language, this.copy(user.language).menuReady);
     } catch (error) {
       this.logger.error('Error in handleStart', error);
-      await ctx.reply(MESSAGES.en.errorMessage, {
-        reply_markup: mainMenuKeyboard(UserLanguage.FARSI),
+      await ctx.reply(MESSAGES.fa.errorMessage, {
+        reply_markup: mainMenuKeyboard(),
       });
     }
   }
@@ -105,46 +97,21 @@ export class TelegramListener {
       }
 
       const menuAction = matchMenuAction(text);
-      if (menuAction?.action === 'ayah') {
-        await this.userService.setUserLanguage(chatId, menuAction.language);
-        const queueMsg =
-          menuAction.language === UserLanguage.FARSI
-            ? MESSAGES.fa.queueAdded
-            : MESSAGES.en.queueAdded;
-        await this.replyWithMenu(ctx, menuAction.language, queueMsg);
-        await this.ayahQueueProducer.addAyahJob(chatId, menuAction.language, 'user_requested');
+      if (menuAction === 'ayah') {
+        await this.replyWithMenu(ctx, MESSAGES.fa.queueAdded);
+        await this.ayahQueueProducer.addAyahJob(chatId, 'user_requested');
         return;
       }
 
-      if (menuAction?.action === 'istikhara') {
-        return this.queueIstikhara(ctx, chatId, menuAction.language);
+      if (menuAction === 'istikhara') {
+        return this.queueIstikhara(ctx, chatId);
       }
 
-      if (menuAction?.action === 'language') {
-        return this.promptLanguage(ctx, menuAction.language);
-      }
-
-      // For any other text, inform user
-      const errorMsg =
-        user.language === UserLanguage.FARSI
-          ? MESSAGES.fa.invalidCommand
-          : MESSAGES.en.invalidCommand;
-
-      await this.replyWithMenu(ctx, user.language, errorMsg);
+      await this.replyWithMenu(ctx, MESSAGES.fa.invalidCommand);
     } catch (error) {
       this.logger.error('Error in handleText', error);
-      await this.replyWithMenu(ctx, UserLanguage.FARSI, MESSAGES.fa.errorMessage);
+      await this.replyWithMenu(ctx, MESSAGES.fa.errorMessage);
     }
-  }
-
-  private resolveAyahLanguage(callbackData: string, fallback: UserLanguage): UserLanguage {
-    const [, language] = callbackData.split(':');
-
-    if (language === UserLanguage.FARSI || language === UserLanguage.ENGLISH) {
-      return language;
-    }
-
-    return fallback;
   }
 
   private async handleAyahCommand(ctx: Context) {
@@ -154,15 +121,12 @@ export class TelegramListener {
         return;
       }
 
-      const user = await this.userService.getOrCreateUser(chatId);
-      const queueMsg =
-        user.language === UserLanguage.FARSI ? MESSAGES.fa.queueAdded : MESSAGES.en.queueAdded;
-
-      await this.replyWithMenu(ctx, user.language, queueMsg);
-      await this.ayahQueueProducer.addAyahJob(chatId, user.language, 'user_requested');
+      await this.userService.getOrCreateUser(chatId);
+      await this.replyWithMenu(ctx, MESSAGES.fa.queueAdded);
+      await this.ayahQueueProducer.addAyahJob(chatId, 'user_requested');
     } catch (error) {
       this.logger.error('Error in handleAyahCommand', error);
-      await this.replyWithMenu(ctx, UserLanguage.FARSI, MESSAGES.fa.errorMessage);
+      await this.replyWithMenu(ctx, MESSAGES.fa.errorMessage);
     }
   }
 
@@ -173,65 +137,30 @@ export class TelegramListener {
         return;
       }
 
-      const user = await this.userService.getOrCreateUser(chatId);
-      await this.queueIstikhara(ctx, chatId, user.language);
+      await this.userService.getOrCreateUser(chatId);
+      await this.queueIstikhara(ctx, chatId);
     } catch (error) {
       this.logger.error('Error in handleIstikharaCommand', error);
-      await this.replyWithMenu(ctx, UserLanguage.FARSI, MESSAGES.fa.errorMessage);
+      await this.replyWithMenu(ctx, MESSAGES.fa.errorMessage);
     }
   }
 
-  private copy(language: UserLanguage) {
-    return language === UserLanguage.FARSI ? MESSAGES.fa : MESSAGES.en;
-  }
-
-  private async replyWithMenu(ctx: Context, language: UserLanguage, text: string) {
+  private async replyWithMenu(ctx: Context, text: string) {
     await ctx.reply(text, {
-      reply_markup: mainMenuKeyboard(language),
+      reply_markup: mainMenuKeyboard(),
     });
   }
 
-  private async showMainMenu(ctx: Context, language: UserLanguage) {
-    const copy = language === UserLanguage.FARSI ? MESSAGES.fa : MESSAGES.en;
-
-    if (ctx.callbackQuery) {
-      await ctx
-        .editMessageText(copy.languageSelected, {
-          reply_markup: { inline_keyboard: [] },
-        })
-        .catch((error) => {
-          this.logger.debug('Could not update language message', error);
-        });
-    }
-
-    await ctx.reply(copy.menuReady, {
-      reply_markup: mainMenuKeyboard(language),
-    });
-  }
-
-  private async promptLanguage(ctx: Context, language: UserLanguage) {
-    const text =
-      language === UserLanguage.FARSI ? MESSAGES.fa.chooseLanguage : MESSAGES.en.chooseLanguage;
-
-    await ctx.reply(text, {
-      reply_markup: languageInlineKeyboard(),
-    });
-    await this.replyWithMenu(ctx, language, this.copy(language).menuReady);
-  }
-
-  private async queueIstikhara(ctx: Context, chatId: number, language: UserLanguage) {
-    await this.userService.setUserLanguage(chatId, language);
-
-    const queueMsg =
-      language === UserLanguage.FARSI ? MESSAGES.fa.istikharaQueued : MESSAGES.en.istikharaQueued;
+  private async queueIstikhara(ctx: Context, chatId: number) {
+    const queueMsg = MESSAGES.fa.istikharaQueued;
 
     if (ctx.callbackQuery) {
       await ctx.answerCbQuery(queueMsg);
     }
 
-    await this.replyWithMenu(ctx, language, queueMsg);
+    await this.replyWithMenu(ctx, queueMsg);
 
-    await this.ayahQueueProducer.addAyahJob(chatId, language, 'istikhara');
+    await this.ayahQueueProducer.addAyahJob(chatId, 'istikhara');
   }
 
   /**
@@ -250,35 +179,24 @@ export class TelegramListener {
       this.logger.log(`Callback query from ${chatId}: ${data}`);
 
       // Ensure user exists
-      let user = await this.userService.getOrCreateUser(chatId);
+      await this.userService.getOrCreateUser(chatId);
 
-      // Handle language selection
-      if (data === 'lang_fa') {
-        user = await this.userService.setUserLanguage(chatId, UserLanguage.FARSI);
-        await ctx.answerCbQuery('✅ زبان فارسی انتخاب شد');
-        await this.showMainMenu(ctx, UserLanguage.FARSI);
-      } else if (data === 'lang_en') {
-        user = await this.userService.setUserLanguage(chatId, UserLanguage.ENGLISH);
-        await ctx.answerCbQuery('✅ English selected');
-        await this.showMainMenu(ctx, UserLanguage.ENGLISH);
-      } else if (data === 'send_another_ayah' || data.startsWith('send_another_ayah:')) {
-        const language = this.resolveAyahLanguage(data, user.language);
-
-        await this.userService.setUserLanguage(chatId, language);
-
-        const queueMsg =
-          language === UserLanguage.FARSI ? MESSAGES.fa.queueAdded : MESSAGES.en.queueAdded;
-
+      if (data === 'send_another_ayah' || data.startsWith('send_another_ayah:')) {
+        const queueMsg = MESSAGES.fa.queueAdded;
         await ctx.answerCbQuery(queueMsg);
-        await this.replyWithMenu(ctx, language, queueMsg);
-        await this.ayahQueueProducer.addAyahJob(chatId, language, 'user_requested');
+        await this.replyWithMenu(ctx, queueMsg);
+        await this.ayahQueueProducer.addAyahJob(chatId, 'user_requested');
       } else if (data === 'istikhara' || data.startsWith('istikhara:')) {
-        const language = this.resolveAyahLanguage(data, user.language);
-        await this.queueIstikhara(ctx, chatId, language);
+        await this.queueIstikhara(ctx, chatId);
+      } else if (data === 'lang_fa' || data === 'lang_en') {
+        await ctx.answerCbQuery('ربات فقط به زبان فارسی ارائه می‌شود.');
+        await this.replyWithMenu(ctx, MESSAGES.fa.menuReady);
+      } else {
+        await ctx.answerCbQuery();
       }
     } catch (error) {
       this.logger.error('Error in handleCallbackQuery', error);
-      await ctx.answerCbQuery(MESSAGES.en.errorMessage, { show_alert: true });
+      await ctx.answerCbQuery(MESSAGES.fa.errorMessage, { show_alert: true });
     }
   }
 }

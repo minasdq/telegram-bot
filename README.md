@@ -1,16 +1,13 @@
 # 🌙 Telegram Quran Ayah Bot
 
-A professional-grade NestJS Telegram bot that delivers daily Quran Ayahs with translations in multiple languages. Built with queue processing, scheduled tasks, and a clean architecture.
+A professional-grade NestJS Telegram bot that delivers daily Quran Ayahs with Persian translations. Built with queue processing, scheduled tasks, and a clean architecture.
 
 ## 🌟 Features
 
 - **Daily Scheduled Ayah**: Sends a random Quran Ayah every day at 9:00 AM
-- **Multi-Language Support**: 
-  - 🇮🇷 Farsi (Persian)
-  - 🇬🇧 English
 - **Smart Queue System**: Bull-based queue for reliable message delivery
-- **Translation Support**: Automatically fetches Ayah translations in selected language
-- **User Sessions**: Maintains user language preferences
+- **Persian Translation Support**: Automatically fetches Persian Ayah translations
+- **User Sessions**: Tracks users for daily broadcasts
 - **Interactive UI**: Inline buttons for easy navigation
 - **Error Handling**: Comprehensive error handling and logging
 - **Monitoring**: Queue statistics and health checks
@@ -97,17 +94,15 @@ SEND_AYAH_MINUTE=0
 /start
 ```
 
-The bot will welcome you and ask to select language:
-- 🇮🇷 Farsi
-- 🇬🇧 English
+The bot welcomes you in Persian and displays its Persian-language menu.
 
 ### Get a Random Ayah
 
-After selecting language, the bot sends a random Ayah from the Quran with translation.
+Use the «آیه جدید» menu button to get a random Ayah with Persian translation.
 
 ### Send Another Ayah
 
-Use the "Send Another Ayah" button to get another random Ayah.
+Use the «آیه جدید» menu button to get another random Ayah.
 
 ### Daily Broadcast
 
@@ -149,7 +144,6 @@ The bot uses Bull (Redis-backed queue) for reliable message delivery:
 ```typescript
 {
   chatId: number;
-  language: 'fa' | 'en';
   type: 'daily' | 'user_requested';
   timestamp: number;
 }
@@ -160,7 +154,7 @@ The bot uses Bull (Redis-backed queue) for reliable message delivery:
 The bot integrates with the Quran.com API:
 - Endpoint: `https://api.quran.com/api/v4`
 - Automatic Surah caching
-- Translation support (Farsi & English)
+- Persian translation support
 
 ## 🛡️ Error Handling
 
