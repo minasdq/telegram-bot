@@ -1,3 +1,10 @@
+const RTL = '\u202B';
+const PDF = '\u202C';
+
+const rtl = (text: string) => {
+  return `${RTL}${text}${PDF}`;
+};
+
 export const MESSAGES = {
   fa: {
     welcome:
@@ -6,21 +13,26 @@ export const MESSAGES = {
     errorMessage: '❌ مشکلی پیش آمد. لطفا دوباره امتحان کنید.',
     invalidCommand: '❌ فرمان نامعلوم. لطفا از منوی پایین استفاده کنید.',
     queueAdded: '✅ آیه در حال آماده‌سازی است. لطفا منتظر بمانید...',
+
     istikharaQueued: '📿 استخاره در حال آماده‌سازی است. لطفا منتظر بمانید...',
     istikharaPreparation: [
-      '\u200F<b>آداب استخاره</b>',
+      rtl('<b>آداب استخاره</b>'),
       '',
-      '\u200F<b>سوره اخلاص (سه مرتبه):</b>',
+      rtl('<b>سوره اخلاص (سه مرتبه):</b>'),
       '',
-      '<blockquote>\u200F<b>﴿ قُلْ هُوَ اللَّهُ أَحَدٌ ۞ اللَّهُ الصَّمَدُ ۞ لَمْ يَلِدْ وَلَمْ يُولَدْ ۞ وَلَمْ يَكُنْ لَهُ كُفُوًا أَحَدٌ ﴾</b></blockquote>',
+      rtl(
+        '<blockquote><b>﴿ قُلْ هُوَ اللَّهُ أَحَدٌ ۞ اللَّهُ الصَّمَدُ ۞ لَمْ يَلِدْ وَلَمْ يُولَدْ ۞ وَلَمْ يَكُنْ لَهُ كُفُوًا أَحَدٌ ﴾</b></blockquote>',
+      ),
       '',
-      '\u200F<b>صلوات (سه مرتبه):</b>',
+      rtl('<b>صلوات (سه مرتبه):</b>'),
       '',
-      '<blockquote>\u200F<i>اللّهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَآلِ مُحَمَّدٍ</i></blockquote>',
+      rtl('<blockquote><i>اللّهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَآلِ مُحَمَّدٍ</i></blockquote>'),
       '',
-      '\u200F<b>دعای مخصوص استخاره:</b>',
+      rtl('<b>دعای مخصوص استخاره:</b>'),
       '',
-      '<blockquote>\u200F<i>اللّٰهُمَّ إِنِّی تَفَأَّلْتُ بِکِتابِکَ، وَتَوَکَّلْتُ عَلَیْکَ، فَأَرِنِی مِنْ کِتابِکَ مَا هُوَ مَکْتُومٌ مِنْ سِرِّکَ الْمَکْنُونِ فِی غَیْبِکَ.</i></blockquote>',
+      rtl(
+        '<blockquote><i>اللّٰهُمَّ إِنِّی تَفَأَّلْتُ بِکِتابِکَ، وَتَوَکَّلْتُ عَلَیْکَ، فَأَرِنِی مِنْ کِتابِکَ مَا هُوَ مَکْتُومٌ مِنْ سِرِّکَ الْمَکْنُونِ فِی غَیْبِکَ.</i></blockquote>',
+      ),
     ].join('\n'),
   },
 };
@@ -49,9 +61,7 @@ export function matchMenuAction(text: string): MenuAction | null {
 
 export function mainMenuKeyboard() {
   return {
-    keyboard: [
-      [{ text: BUTTONS.istikhara }, { text: BUTTONS.newAyah }],
-    ],
+    keyboard: [[{ text: BUTTONS.istikhara }, { text: BUTTONS.newAyah }]],
     resize_keyboard: true,
     one_time_keyboard: false,
     is_persistent: true,
@@ -60,6 +70,13 @@ export function mainMenuKeyboard() {
 
 export function istikharaConfirmationKeyboard() {
   return {
-    inline_keyboard: [[{ text: BUTTONS.confirmIstikhara, callback_data: 'confirm_istikhara' }]],
+    inline_keyboard: [
+      [
+        {
+          text: BUTTONS.confirmIstikhara,
+          callback_data: 'confirm_istikhara',
+        },
+      ],
+    ],
   };
 }
