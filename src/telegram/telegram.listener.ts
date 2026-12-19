@@ -2,7 +2,12 @@ import { Injectable, Logger } from '@nestjs/common';
 import { UserService } from '../users/user.service';
 import { AyahQueueProducer } from '../queue/producers/ayah-queue.producer';
 import { Context, Telegraf } from 'telegraf';
-import { MESSAGES, mainMenuKeyboard, matchMenuAction } from './constants/messages';
+import {
+  istikharaConfirmationKeyboard,
+  MESSAGES,
+  mainMenuKeyboard,
+  matchMenuAction,
+} from './constants/messages';
 
 @Injectable()
 export class TelegramListener {
@@ -104,7 +109,7 @@ export class TelegramListener {
       }
 
       if (menuAction === 'istikhara') {
-        return this.queueIstikhara(ctx, chatId);
+        return this.showIstikharaPreparation(ctx);
       }
 
       await this.replyWithMenu(ctx, MESSAGES.fa.invalidCommand);
@@ -138,7 +143,7 @@ export class TelegramListener {
       }
 
       await this.userService.getOrCreateUser(chatId);
-      await this.queueIstikhara(ctx, chatId);
+      await this.showIstikharaPreparation(ctx);
     } catch (error) {
       this.logger.error('Error in handleIstikharaCommand', error);
       await this.replyWithMenu(ctx, MESSAGES.fa.errorMessage);
@@ -151,17 +156,22 @@ export class TelegramListener {
     });
   }
 
-  private async queueIstikhara(ctx: Context, chatId: number) {
-    const queueMsg = MESSAGES.fa.istikharaQueued;
-
+  private async showIstikharaPreparation(ctx: Context) {
     if (ctx.callbackQuery) {
-      await ctx.answerCbQuery(queueMsg);
+      await ctx.answerCbQuery();
     }
 
-    await ctx.reply(MESSAGES.fa.istikharaPreparation, { parse_mode: 'HTML' });
-    await this.replyWithMenu(ctx, queueMsg);
+    await ctx.reply(MESSAGES.fa.istikharaPreparation, {
+      parse_mode: 'HTML',
+      reply_markup: istikharaConfirmationKeyboard(),
+    });
+  }
 
+  private async confirmIstikhara(ctx: Context, chatId: number) {
     await this.ayahQueueProducer.addAyahJob(chatId, 'istikhara');
+    await ctx.answerCbQuery();
+    await ctx.editMessageReplyMarkup({ inline_keyboard: [] });
+    await this.replyWithMenu(ctx, MESSAGES.fa.istikharaQueued);
   }
 
   /**
@@ -188,7 +198,9 @@ export class TelegramListener {
         await this.replyWithMenu(ctx, queueMsg);
         await this.ayahQueueProducer.addAyahJob(chatId, 'user_requested');
       } else if (data === 'istikhara' || data.startsWith('istikhara:')) {
-        await this.queueIstikhara(ctx, chatId);
+        await this.showIstikharaPreparation(ctx);
+      } else if (data === 'confirm_istikhara') {
+        await this.confirmIstikhara(ctx, chatId);
       } else if (data === 'lang_fa' || data === 'lang_en') {
         await ctx.answerCbQuery('ربات فقط به زبان فارسی ارائه می‌شود.');
         await this.replyWithMenu(ctx, MESSAGES.fa.menuReady);

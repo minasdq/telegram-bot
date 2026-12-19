@@ -30,6 +30,7 @@ export const MESSAGES = {
 export const BUTTONS = {
   newAyah: '📖 آیه جدید',
   istikhara: '📿 استخاره',
+  confirmIstikhara: 'نیت کردم!',
 };
 
 export type MenuAction = 'ayah' | 'istikhara';
@@ -56,5 +57,11 @@ export function mainMenuKeyboard() {
     resize_keyboard: true,
     one_time_keyboard: false,
     is_persistent: true,
+  };
+}
+
+export function istikharaConfirmationKeyboard() {
+  return {
+    inline_keyboard: [[{ text: BUTTONS.confirmIstikhara, callback_data: 'confirm_istikhara' }]],
   };
 }
