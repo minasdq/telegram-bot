@@ -207,6 +207,19 @@ export class QuranService {
     result: IstikharaResult,
   ): string {
     const header = '📿 *استخاره*';
+    const surahName = ayah.ayah.surah.name;
+    const ayahRef = `${surahName} ${ayah.ayah.surah.number}:${ayah.ayah.numberInSurah}`;
+    const ayahSection = [
+      '╭━━━━━━━ 🌿 ━━━━━━━╮',
+      '*آیه‌ی استخاره*',
+      `*${escapeMarkdown(ayahRef)}*`,
+      '',
+      escapeMarkdown(ayah.ayah.text),
+      ...(ayah.translation
+        ? ['', `_${escapeMarkdown(cleanPlainText(ayah.translation.text))}_`]
+        : []),
+      '╰━━━━━━━ 🌿 ━━━━━━━╯',
+    ].join('\n');
     const lines = [
       `*نتیجه استخاره:* ${escapeMarkdown(result.verdict)}`,
       `*نتیجه کلی:* ${escapeMarkdown(result.general)}`,
@@ -214,7 +227,7 @@ export class QuranService {
       `*نتیجه معامله:* ${escapeMarkdown(result.transaction)}`,
     ];
 
-    return `${header}\n\n${this.formatAyahMessage(ayah)}\n\n${lines.join('\n')}`;
+    return `${header}\n\n${ayahSection}\n\n${lines.join('\n')}`;
   }
 }
 
