@@ -210,7 +210,6 @@ export class QuranService {
     const surahName = ayah.ayah.surah.name;
     const ayahRef = `${surahName} ${ayah.ayah.surah.number}:${ayah.ayah.numberInSurah}`;
     const ayahSection = [
-      '╭━━━━━━━ 🌿 ━━━━━━━╮',
       '*آیه‌ی استخاره*',
       `*${escapeMarkdown(ayahRef)}*`,
       '',
@@ -218,7 +217,6 @@ export class QuranService {
       ...(ayah.translation
         ? ['', `_${escapeMarkdown(cleanPlainText(ayah.translation.text))}_`]
         : []),
-      '╰━━━━━━━ 🌿 ━━━━━━━╯',
     ].join('\n');
     const lines = [
       `*نتیجه استخاره:* ${escapeMarkdown(result.verdict)}`,

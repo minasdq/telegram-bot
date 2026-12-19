@@ -158,7 +158,7 @@ export class TelegramListener {
       await ctx.answerCbQuery(queueMsg);
     }
 
-    await ctx.reply(MESSAGES.fa.istikharaPreparation, { parse_mode: 'Markdown' });
+    await ctx.reply(MESSAGES.fa.istikharaPreparation, { parse_mode: 'HTML' });
     await this.replyWithMenu(ctx, queueMsg);
 
     await this.ayahQueueProducer.addAyahJob(chatId, 'istikhara');
