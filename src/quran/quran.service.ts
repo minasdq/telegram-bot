@@ -210,7 +210,6 @@ export class QuranService {
     const surahName = ayah.ayah.surah.name;
     const ayahRef = `${surahName} ${ayah.ayah.surah.number}:${ayah.ayah.numberInSurah}`;
     const ayahSection = [
-      '*آیه‌ی استخاره*',
       `*${escapeMarkdown(ayahRef)}*`,
       '',
       escapeMarkdown(ayah.ayah.text),
