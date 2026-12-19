@@ -8,21 +8,19 @@ export const MESSAGES = {
     queueAdded: '✅ آیه در حال آماده‌سازی است. لطفا منتظر بمانید...',
     istikharaQueued: '📿 استخاره در حال آماده‌سازی است. لطفا منتظر بمانید...',
     istikharaPreparation: [
-      '🌙 <b>مقدمات استخاره</b>',
+      '<b>آداب استخاره</b>',
       '',
-      '📖 <b>سوره اخلاص (سه مرتبه):</b>',
+      '<b>سوره اخلاص (سه مرتبه):</b>',
       '',
       '<blockquote><b>﴿ قُلْ هُوَ اللَّهُ أَحَدٌ ۞ اللَّهُ الصَّمَدُ ۞ لَمْ يَلِدْ وَلَمْ يُولَدْ ۞ وَلَمْ يَكُنْ لَهُ كُفُوًا أَحَدٌ ﴾</b></blockquote>',
       '',
-      '🕊️ <b>صلوات (سه مرتبه):</b>',
+      '<b>صلوات (سه مرتبه):</b>',
       '',
       '<blockquote><i>اللّهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَآلِ مُحَمَّدٍ</i></blockquote>',
       '',
-      '🤲 <b>دعای مخصوص استخاره:</b>',
+      '<b>دعای مخصوص استخاره:</b>',
       '',
-      '╭━━━ دعا ━━━╮',
       '<i>اللّٰهُمَّ إِنِّی تَفَأَّلْتُ بِکِتابِکَ، وَتَوَکَّلْتُ عَلَیْکَ، فَأَرِنِی مِنْ کِتابِکَ مَا هُوَ مَکْتُومٌ مِنْ سِرِّکَ الْمَکْنُونِ فِی غَیْبِکَ.</i>',
-      '╰━━━━━━━━━━╯',
     ].join('\n'),
   },
 };
@@ -52,7 +50,7 @@ export function matchMenuAction(text: string): MenuAction | null {
 export function mainMenuKeyboard() {
   return {
     keyboard: [
-      [{ text: BUTTONS.newAyah }, { text: BUTTONS.istikhara }],
+      [{ text: BUTTONS.istikhara }, { text: BUTTONS.newAyah }],
     ],
     resize_keyboard: true,
     one_time_keyboard: false,
