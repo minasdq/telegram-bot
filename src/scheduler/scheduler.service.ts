@@ -49,7 +49,7 @@ export class SchedulerService implements OnModuleInit {
       const tehranNow = formatTehranDateTime(new Date());
       this.logger.log(`Starting daily Ayah broadcast at ${tehranNow} (${TEHRAN_TZ})...`);
 
-      const allUsers = await this.userService.getAllUsers();
+      const allUsers = await this.userService.getDailyAyahUsers();
 
       if (allUsers.length === 0) {
         this.logger.log('No active users for daily broadcast');

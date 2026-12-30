@@ -1,7 +1,13 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createClient, RedisClientType } from 'redis';
-import { GetOrCreateUserResult, TelegramUserProfile, UserSession } from './user.interface';
+import { DEFAULT_RECITER_ID, getReciter } from '../quran/reciters';
+import {
+  GetOrCreateUserResult,
+  TelegramUserProfile,
+  UserPreferencesPatch,
+  UserSession,
+} from './user.interface';
 
 const USERS_SET_KEY = 'ayah-bot:users';
 const userKey = (chatId: number) => `ayah-bot:user:${chatId}`;
@@ -51,6 +57,8 @@ export class UserService implements OnModuleInit, OnModuleDestroy {
       chatId: normalizedChatId,
       firstName: profile.firstName,
       username: profile.username,
+      reciterId: DEFAULT_RECITER_ID,
+      dailyAyahEnabled: true,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -68,11 +76,37 @@ export class UserService implements OnModuleInit, OnModuleDestroy {
     return this.users.get(Number(chatId)) || null;
   }
 
+  async updateUser(chatId: number, patch: UserPreferencesPatch): Promise<UserSession> {
+    const { user } = await this.getOrCreateUser(chatId, {
+      firstName: patch.firstName,
+      username: patch.username,
+    });
+
+    if (patch.lastAyahId !== undefined) {
+      user.lastAyahId = patch.lastAyahId;
+    }
+    if (patch.reciterId !== undefined) {
+      user.reciterId = getReciter(patch.reciterId).id;
+    }
+    if (patch.dailyAyahEnabled !== undefined) {
+      user.dailyAyahEnabled = patch.dailyAyahEnabled;
+    }
+
+    user.updatedAt = new Date();
+    await this.persistUser(user);
+    return user;
+  }
+
   /**
    * Get all active users
    */
   async getAllUsers(): Promise<UserSession[]> {
     return Array.from(this.users.values());
+  }
+
+  async getDailyAyahUsers(): Promise<UserSession[]> {
+    const users = await this.getAllUsers();
+    return users.filter((user) => user.dailyAyahEnabled);
   }
 
   async getUserCount(): Promise<number> {
@@ -139,6 +173,8 @@ export class UserService implements OnModuleInit, OnModuleDestroy {
         firstName: raw.firstName || undefined,
         username: raw.username || undefined,
         lastAyahId: raw.lastAyahId || undefined,
+        reciterId: getReciter(raw.reciterId).id,
+        dailyAyahEnabled: raw.dailyAyahEnabled !== '0',
         createdAt: raw.createdAt ? new Date(raw.createdAt) : new Date(),
         updatedAt: raw.updatedAt ? new Date(raw.updatedAt) : new Date(),
       });
@@ -158,6 +194,8 @@ export class UserService implements OnModuleInit, OnModuleDestroy {
       firstName: user.firstName || '',
       username: user.username || '',
       lastAyahId: user.lastAyahId || '',
+      reciterId: user.reciterId || DEFAULT_RECITER_ID,
+      dailyAyahEnabled: user.dailyAyahEnabled ? '1' : '0',
       createdAt: user.createdAt.toISOString(),
       updatedAt: user.updatedAt.toISOString(),
     });

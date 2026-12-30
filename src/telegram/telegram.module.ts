@@ -3,10 +3,11 @@ import { TelegramCoreModule } from './telegram-core.module';
 import { TelegramListener } from './telegram.listener';
 import { UsersModule } from '../users/users.module';
 import { QueueModule } from '../queue/queue.module';
+import { QuranModule } from '../quran/quran.module';
 import { TelegramService } from './telegram.service';
 
 @Module({
-  imports: [TelegramCoreModule, UsersModule, QueueModule],
+  imports: [TelegramCoreModule, UsersModule, QueueModule, QuranModule],
   providers: [TelegramListener],
   exports: [TelegramCoreModule, TelegramListener],
 })
@@ -21,7 +22,27 @@ export class TelegramModule implements OnModuleInit, OnModuleDestroy {
   onModuleInit() {
     const bot = this.telegramService.getBot();
     this.telegramListener.registerHandlers(bot);
-    void bot.launch().then(() => this.logger.log('Telegram bot started polling'));
+    void this.launchWithRetry(bot);
+  }
+
+  private async launchWithRetry(bot: ReturnType<TelegramService['getBot']>, attempts = 5) {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      try {
+        this.logger.log(`Starting Telegram polling (attempt ${attempt}/${attempts})`);
+        await bot.launch();
+        this.logger.log('Telegram bot polling stopped');
+        return;
+      } catch (error) {
+        this.logger.error(
+          `Failed to start Telegram polling (attempt ${attempt}/${attempts})`,
+          error,
+        );
+        if (attempt === attempts) {
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
+      }
+    }
   }
 
   async onModuleDestroy() {

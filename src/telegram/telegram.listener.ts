@@ -3,13 +3,23 @@ import { ConfigService } from '@nestjs/config';
 import { UserService } from '../users/user.service';
 import { AyahQueueProducer } from '../queue/producers/ayah-queue.producer';
 import { TelegramService } from './telegram.service';
+import { QuranService } from '../quran/quran.service';
 import { Context, Telegraf } from 'telegraf';
 import {
+  helpKeyboard,
+  inputMenuKeyboard,
   istikharaConfirmationKeyboard,
   MESSAGES,
   mainMenuKeyboard,
   matchMenuAction,
+  reciterKeyboard,
 } from './constants/messages';
+import { getReciter, isReciterId } from '../quran/reciters';
+import { parseAyahReference } from '../quran/ayah-reference';
+import { UserSession } from '../users/user.interface';
+
+const SAMPLE_SURAH = 1;
+const SAMPLE_AYAH = 1;
 
 @Injectable()
 export class TelegramListener {
@@ -19,6 +29,7 @@ export class TelegramListener {
     private readonly userService: UserService,
     private readonly ayahQueueProducer: AyahQueueProducer,
     private readonly telegramService: TelegramService,
+    private readonly quranService: QuranService,
     private readonly configService: ConfigService,
   ) {}
 
@@ -30,17 +41,11 @@ export class TelegramListener {
     bot.start(this.handleStart.bind(this));
     bot.command('ayah', (ctx) => this.handleAyahCommand(ctx));
     bot.command('estekhare', (ctx) => this.handleIstikharaCommand(ctx));
-    bot.command('myid', (ctx) => this.handleMyIdCommand(ctx));
+    bot.command('qari', (ctx) => this.handleReciterCommand(ctx));
+    bot.command('help', (ctx) => this.handleHelpCommand(ctx));
     bot.command('stats', (ctx) => this.handleStatsCommand(ctx));
 
-    void bot.telegram
-      .setMyCommands([
-        { command: 'start', description: 'شروع / Start' },
-        { command: 'ayah', description: 'دریافت آیه' },
-        { command: 'estekhare', description: 'استخاره' },
-        { command: 'myid', description: 'نمایش آیدی عددی' },
-      ])
-      .catch((error) => this.logger.error('Failed to set bot commands', error));
+    void this.setBotCommands(bot);
 
     // Message handler
     bot.on('text', this.handleText.bind(this));
@@ -54,6 +59,30 @@ export class TelegramListener {
     });
 
     this.logger.log('✅ All Telegram handlers registered');
+  }
+
+  private async setBotCommands(bot: Telegraf, attempts = 5) {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      try {
+        await bot.telegram.setMyCommands([
+          { command: 'start', description: 'شروع / Start' },
+          { command: 'ayah', description: 'آیه جدید' },
+          { command: 'estekhare', description: 'استخاره' },
+          { command: 'qari', description: 'انتخاب قاری' },
+          { command: 'help', description: 'راهنما' },
+        ]);
+        await bot.telegram.setChatMenuButton({
+          menuButton: { type: 'commands' },
+        });
+        return;
+      } catch (error) {
+        this.logger.error(`Failed to set bot commands (attempt ${attempt}/${attempts})`, error);
+        if (attempt === attempts) {
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
+      }
+    }
   }
 
   /**
@@ -71,14 +100,26 @@ export class TelegramListener {
 
       await this.ensureUser(ctx, chatId);
       await ctx.reply(MESSAGES.fa.welcome, {
-        parse_mode: 'Markdown',
         reply_markup: mainMenuKeyboard(),
       });
+      await this.showInputMenu(ctx);
     } catch (error) {
       this.logger.error('Error in handleStart', error);
-      await ctx.reply(MESSAGES.fa.errorMessage, {
-        reply_markup: mainMenuKeyboard(),
+      await this.replyWithMenu(ctx, MESSAGES.fa.errorMessage);
+    }
+  }
+
+  private async showInputMenu(ctx: Context) {
+    try {
+      const sent = await ctx.reply('\u2060', {
+        reply_markup: inputMenuKeyboard(),
       });
+
+      if (ctx.chat?.id) {
+        await ctx.telegram.deleteMessage(ctx.chat.id, sent.message_id);
+      }
+    } catch (error) {
+      this.logger.warn('Failed to show input menu keyboard', error);
     }
   }
 
@@ -105,9 +146,6 @@ export class TelegramListener {
         if (command === '/start') {
           return this.handleStart(ctx);
         }
-        if (command === '/myid') {
-          return this.handleMyIdCommand(ctx);
-        }
         if (command === '/stats') {
           return this.handleStatsCommand(ctx);
         }
@@ -122,6 +160,25 @@ export class TelegramListener {
 
       if (menuAction === 'istikhara') {
         return this.showIstikharaPreparation(ctx);
+      }
+
+      if (menuAction === 'reciter') {
+        return this.showReciterPicker(ctx, chatId);
+      }
+
+      if (menuAction === 'help') {
+        return this.showHelp(ctx, chatId);
+      }
+
+      const ayahReference = parseAyahReference(text);
+      if (ayahReference) {
+        await this.handleSpecificAyah(
+          ctx,
+          chatId,
+          ayahReference.surahNumber,
+          ayahReference.ayahNumber,
+        );
+        return;
       }
 
       await this.replyWithMenu(ctx, MESSAGES.fa.invalidCommand);
@@ -139,6 +196,14 @@ export class TelegramListener {
       }
 
       await this.ensureUser(ctx, chatId);
+
+      const payload = ctx.message && 'text' in ctx.message ? ctx.message.text : '';
+      const reference = parseAyahReference(payload.replace(/^\/ayah(@\w+)?/i, '').trim());
+      if (reference) {
+        await this.handleSpecificAyah(ctx, chatId, reference.surahNumber, reference.ayahNumber);
+        return;
+      }
+
       await this.ayahQueueProducer.addAyahJob(chatId, 'user_requested');
     } catch (error) {
       this.logger.error('Error in handleAyahCommand', error);
@@ -161,16 +226,34 @@ export class TelegramListener {
     }
   }
 
-  private async handleMyIdCommand(ctx: Context) {
-    const chatId = ctx.chat?.id;
-    if (!chatId) {
-      return;
-    }
+  private async handleReciterCommand(ctx: Context) {
+    try {
+      const chatId = ctx.chat?.id;
+      if (!chatId) {
+        return;
+      }
 
-    await ctx.reply(`آیدی عددی شما:\n\`${chatId}\``, {
-      parse_mode: 'Markdown',
-      reply_markup: mainMenuKeyboard(),
-    });
+      await this.ensureUser(ctx, chatId);
+      await this.showReciterPicker(ctx, chatId);
+    } catch (error) {
+      this.logger.error('Error in handleReciterCommand', error);
+      await this.replyWithMenu(ctx, MESSAGES.fa.errorMessage);
+    }
+  }
+
+  private async handleHelpCommand(ctx: Context) {
+    try {
+      const chatId = ctx.chat?.id;
+      if (!chatId) {
+        return;
+      }
+
+      await this.ensureUser(ctx, chatId);
+      await this.showHelp(ctx, chatId);
+    } catch (error) {
+      this.logger.error('Error in handleHelpCommand', error);
+      await this.replyWithMenu(ctx, MESSAGES.fa.errorMessage);
+    }
   }
 
   private async handleStatsCommand(ctx: Context) {
@@ -185,15 +268,11 @@ export class TelegramListener {
     }
 
     const totalUsers = await this.userService.getUserCount();
-    await ctx.reply(`📊 تعداد کاربران ربات: ${totalUsers}`, {
-      reply_markup: mainMenuKeyboard(),
-    });
+    await ctx.reply(`📊 تعداد کاربران ربات: ${totalUsers}`);
   }
 
   private async replyWithMenu(ctx: Context, text: string) {
-    await ctx.reply(text, {
-      reply_markup: mainMenuKeyboard(),
-    });
+    await ctx.reply(text);
   }
 
   private async showIstikharaPreparation(ctx: Context) {
@@ -201,8 +280,8 @@ export class TelegramListener {
       await ctx.answerCbQuery();
     }
 
-    await ctx.reply(MESSAGES.fa.istikharaPreparation.text, {
-      entities: MESSAGES.fa.istikharaPreparation.entities,
+    await ctx.reply(MESSAGES.fa.istikharaPreparation, {
+      parse_mode: 'HTML',
       reply_markup: istikharaConfirmationKeyboard(),
     });
   }
@@ -211,6 +290,90 @@ export class TelegramListener {
     await this.ayahQueueProducer.addAyahJob(chatId, 'istikhara');
     await ctx.answerCbQuery();
     await ctx.editMessageReplyMarkup({ inline_keyboard: [] });
+  }
+
+  private async showReciterPicker(ctx: Context, chatId: number) {
+    const user = await this.requireUser(chatId);
+    await ctx.reply(MESSAGES.fa.reciterPrompt, {
+      reply_markup: reciterKeyboard(user.reciterId),
+    });
+  }
+
+  private async showHelp(ctx: Context, chatId: number) {
+    const user = await this.requireUser(chatId);
+    const reciter = getReciter(user.reciterId);
+    await ctx.reply(MESSAGES.fa.help(reciter.name, user.dailyAyahEnabled), {
+      reply_markup: helpKeyboard(user.dailyAyahEnabled),
+    });
+  }
+
+  private async handleSpecificAyah(
+    ctx: Context,
+    chatId: number,
+    surahNumber: number,
+    ayahNumber: number,
+  ) {
+    const isValid = await this.quranService.isValidAyahReference(surahNumber, ayahNumber);
+    if (!isValid) {
+      await this.replyWithMenu(ctx, MESSAGES.fa.invalidAyahReference);
+      return;
+    }
+
+    await this.ayahQueueProducer.addAyahJob(chatId, 'specific', 0, {
+      surahNumber,
+      ayahNumber,
+    });
+  }
+
+  private async selectReciter(ctx: Context, chatId: number, reciterId: string) {
+    if (!isReciterId(reciterId)) {
+      await ctx.answerCbQuery(MESSAGES.fa.errorMessage, { show_alert: true });
+      return;
+    }
+
+    const reciter = getReciter(reciterId);
+    await this.userService.updateUser(chatId, { reciterId: reciter.id });
+    await ctx.answerCbQuery(`قاری: ${reciter.shortName}`);
+
+    try {
+      await ctx.editMessageReplyMarkup(reciterKeyboard(reciter.id));
+    } catch {
+      // The original picker message may already be gone.
+    }
+
+    await ctx.reply(MESSAGES.fa.reciterSelected(reciter.name));
+
+    try {
+      const sample = await this.quranService.downloadRecitation(
+        SAMPLE_SURAH,
+        SAMPLE_AYAH,
+        reciter.id,
+      );
+      await this.telegramService.sendVoice(chatId, sample.buffer, sample.filename, {
+        caption: MESSAGES.fa.reciterSampleCaption(sample.reciterName),
+        performer: sample.reciterName,
+      });
+    } catch (error) {
+      this.logger.warn(`Failed to send reciter sample for ${chatId}`, error);
+    }
+  }
+
+  private async toggleDailyAyah(ctx: Context, chatId: number, enabled: boolean) {
+    await this.userService.updateUser(chatId, { dailyAyahEnabled: enabled });
+    await ctx.answerCbQuery(enabled ? 'آیه روزانه روشن شد' : 'آیه روزانه خاموش شد');
+    await this.replyWithMenu(ctx, enabled ? MESSAGES.fa.dailyEnabled : MESSAGES.fa.dailyDisabled);
+  }
+
+  private async repeatLastAyah(ctx: Context, chatId: number) {
+    const user = await this.requireUser(chatId);
+    if (!user.lastAyahId) {
+      await ctx.answerCbQuery();
+      await this.replyWithMenu(ctx, MESSAGES.fa.noLastAyah);
+      return;
+    }
+
+    await ctx.answerCbQuery();
+    await this.ayahQueueProducer.addAyahJob(chatId, 'repeat');
   }
 
   /**
@@ -230,16 +393,38 @@ export class TelegramListener {
 
       await this.ensureUser(ctx, chatId);
 
-      if (data === 'send_another_ayah' || data.startsWith('send_another_ayah:')) {
+      if (
+        data === 'menu_ayah' ||
+        data === 'send_another_ayah' ||
+        data.startsWith('send_another_ayah:')
+      ) {
         await ctx.answerCbQuery();
         await this.ayahQueueProducer.addAyahJob(chatId, 'user_requested');
-      } else if (data === 'istikhara' || data.startsWith('istikhara:')) {
+      } else if (
+        data === 'menu_istikhara' ||
+        data === 'istikhara' ||
+        data.startsWith('istikhara:')
+      ) {
         await this.showIstikharaPreparation(ctx);
+      } else if (data === 'menu_reciter') {
+        await ctx.answerCbQuery();
+        await this.showReciterPicker(ctx, chatId);
+      } else if (data === 'menu_help') {
+        await ctx.answerCbQuery();
+        await this.showHelp(ctx, chatId);
       } else if (data === 'confirm_istikhara') {
         await this.confirmIstikhara(ctx, chatId);
+      } else if (data.startsWith('reciter:')) {
+        await this.selectReciter(ctx, chatId, data.slice('reciter:'.length));
+      } else if (data === 'repeat_last_ayah') {
+        await this.repeatLastAyah(ctx, chatId);
+      } else if (data === 'daily_off') {
+        await this.toggleDailyAyah(ctx, chatId, false);
+      } else if (data === 'daily_on') {
+        await this.toggleDailyAyah(ctx, chatId, true);
       } else if (data === 'lang_fa' || data === 'lang_en') {
         await ctx.answerCbQuery('ربات فقط به زبان فارسی ارائه می‌شود.');
-        await this.replyWithMenu(ctx, MESSAGES.fa.menuReady);
+        await this.replyWithMenu(ctx, MESSAGES.fa.welcome);
       } else {
         await ctx.answerCbQuery();
       }
@@ -258,6 +443,16 @@ export class TelegramListener {
     if (isNew) {
       await this.notifyAdminAboutNewUser(ctx, chatId);
     }
+  }
+
+  private async requireUser(chatId: number): Promise<UserSession> {
+    const user = await this.userService.getUser(chatId);
+    if (user) {
+      return user;
+    }
+
+    const created = await this.userService.getOrCreateUser(chatId);
+    return created.user;
   }
 
   private async notifyAdminAboutNewUser(ctx: Context, chatId: number) {

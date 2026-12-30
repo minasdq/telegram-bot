@@ -1,7 +1,11 @@
+export type AyahJobType = 'daily' | 'user_requested' | 'istikhara' | 'specific' | 'repeat';
+
 export interface AyahQueueJob {
   chatId: number;
-  type: 'daily' | 'user_requested' | 'istikhara';
+  type: AyahJobType;
   timestamp: number;
+  surahNumber?: number;
+  ayahNumber?: number;
 }
 
 export interface BroadcastAyahJob {

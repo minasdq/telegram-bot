@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
-import { AyahQueueJob } from '../interfaces/queue.interface';
+import { AyahJobType, AyahQueueJob } from '../interfaces/queue.interface';
 import { AYAH_QUEUE_NAME } from '../queue.constants';
 
 @Injectable()
@@ -15,8 +15,9 @@ export class AyahQueueProducer {
    */
   async addAyahJob(
     chatId: number,
-    type: 'daily' | 'user_requested' | 'istikhara' = 'user_requested',
+    type: AyahJobType = 'user_requested',
     delay = 0,
+    extra: Pick<AyahQueueJob, 'surahNumber' | 'ayahNumber'> = {},
   ): Promise<any> {
     try {
       const job = await this.ayahQueue.add(
@@ -25,6 +26,7 @@ export class AyahQueueProducer {
           chatId,
           type,
           timestamp: Date.now(),
+          ...extra,
         },
         {
           delay,
@@ -47,9 +49,7 @@ export class AyahQueueProducer {
   async broadcastAyah(chatIds: number[], delay = 0): Promise<any[]> {
     try {
       const jobs = await Promise.all(
-        chatIds.map((chatId, index) =>
-          this.addAyahJob(chatId, 'daily', delay + index * 1000),
-        ),
+        chatIds.map((chatId, index) => this.addAyahJob(chatId, 'daily', delay + index * 1000)),
       );
 
       this.logger.log(`Broadcast Ayah job added for ${chatIds.length} users`);

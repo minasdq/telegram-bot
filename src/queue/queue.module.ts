@@ -4,6 +4,7 @@ import { AyahQueueConsumer } from './consumers/ayah-queue.consumer';
 import { AyahQueueProducer } from './producers/ayah-queue.producer';
 import { QuranModule } from '../quran/quran.module';
 import { TelegramCoreModule } from '../telegram/telegram-core.module';
+import { UsersModule } from '../users/users.module';
 import { AYAH_QUEUE_NAME } from './queue.constants';
 
 @Module({
@@ -22,6 +23,7 @@ import { AYAH_QUEUE_NAME } from './queue.constants';
     }),
     QuranModule,
     TelegramCoreModule,
+    UsersModule,
   ],
   providers: [AyahQueueConsumer, AyahQueueProducer],
   exports: [AyahQueueProducer],

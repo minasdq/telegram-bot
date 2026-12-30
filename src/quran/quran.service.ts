@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import axios, { AxiosInstance } from 'axios';
 import { AyahWithTranslation, IstikharaResult, SurahData } from './quran.interface';
 import { isMeaningfulDailyAyah, pickRandomGuidanceAyah } from './guidance-ayahs';
+import { DEFAULT_RECITER_ID, getReciter, recitationDownloadTargets, ReciterId } from './reciters';
 
 const PERSIAN_TRANSLATION_ID = 135;
 const MAKAREM_EDITION = 'fa.makarem';
@@ -15,10 +16,6 @@ const ISTIKHARA_PAGE_MAX = 602;
 
 const VERSE_FIELDS = 'text_uthmani,translations';
 const TRANSLATION_FIELDS = 'text';
-const MINSHAWI_AUDIO_SOURCES = [
-  'https://everyayah.com/data/Minshawy_Murattal_128kbps',
-  'https://verses.quran.com/Minshawi/Murattal/mp3',
-];
 
 @Injectable()
 export class QuranService {
@@ -262,16 +259,18 @@ export class QuranService {
     }
   }
 
-  async downloadMinshawiRecitation(
+  async downloadRecitation(
     surahNumber: number,
     ayahNumber: number,
-  ): Promise<{ buffer: Buffer; filename: string }> {
-    const filename = `${String(surahNumber).padStart(3, '0')}${String(ayahNumber).padStart(3, '0')}.mp3`;
+    reciterId: ReciterId | string = DEFAULT_RECITER_ID,
+  ): Promise<{ buffer: Buffer; filename: string; reciterName: string }> {
+    const reciter = getReciter(reciterId);
+    const targets = recitationDownloadTargets(reciter, surahNumber, ayahNumber);
     let lastError: unknown;
 
-    for (const baseUrl of MINSHAWI_AUDIO_SOURCES) {
+    for (const { url, filename } of targets) {
       try {
-        const response = await axios.get<ArrayBuffer>(`${baseUrl}/${filename}`, {
+        const response = await axios.get<ArrayBuffer>(url, {
           responseType: 'arraybuffer',
           timeout: 20000,
           headers: { 'User-Agent': 'Mozilla/5.0' },
@@ -282,14 +281,35 @@ export class QuranService {
           throw new Error('Recitation file is too small');
         }
 
-        return { buffer, filename: `minshawi-${filename}` };
+        return {
+          buffer,
+          filename,
+          reciterName: reciter.name,
+        };
       } catch (error) {
         lastError = error;
-        this.logger.warn(`Minshawi audio unavailable from ${baseUrl}/${filename}`, error);
+        this.logger.warn(`${reciter.shortName} audio unavailable from ${url}`, error);
       }
     }
 
-    throw lastError instanceof Error ? lastError : new Error('Minshawi recitation unavailable');
+    if (reciter.id !== DEFAULT_RECITER_ID) {
+      this.logger.warn(
+        `Falling back to default reciter for ${surahNumber}:${ayahNumber} after ${reciter.id} failed`,
+      );
+      return this.downloadRecitation(surahNumber, ayahNumber, DEFAULT_RECITER_ID);
+    }
+
+    throw lastError instanceof Error ? lastError : new Error('Recitation unavailable');
+  }
+
+  async isValidAyahReference(surahNumber: number, ayahNumber: number): Promise<boolean> {
+    try {
+      const surah = (await this.getSurahs()).find((item) => item.number === surahNumber);
+      return Boolean(surah && ayahNumber >= 1 && ayahNumber <= surah.numberOfAyahs);
+    } catch (error) {
+      this.logger.warn(`Unable to validate ayah ${surahNumber}:${ayahNumber}`, error);
+      return surahNumber >= 1 && surahNumber <= 114 && ayahNumber >= 1;
+    }
   }
 
   /**
@@ -297,38 +317,49 @@ export class QuranService {
    */
   formatAyahMessage(ayah: AyahWithTranslation): string {
     const surahName = ayah.ayah.surah.name;
-    const ayahRef = `${surahName} ${ayah.ayah.surah.number}:${ayah.ayah.numberInSurah}`;
-
-    let message = `📖 *${escapeMarkdown(ayahRef)}*\n\n`;
-    message += `${escapeMarkdown(ayah.ayah.text)}\n\n`;
+    const ayahNo = toPersianDigits(ayah.ayah.numberInSurah);
+    const lines = [
+      `<b>📖 ${escapeHtml(surahName)}</b>`,
+      `آیه ${ayahNo}`,
+      '',
+      `<blockquote><b>${escapeHtml(ayah.ayah.text)}</b></blockquote>`,
+    ];
 
     if (ayah.translation) {
-      message += `_${escapeMarkdown(cleanPlainText(ayah.translation.text))}_`;
+      lines.push('', escapeHtml(cleanPlainText(ayah.translation.text)));
     }
 
-    return message;
+    return `\u202B${lines.join('\n')}\u202C`;
   }
 
   formatIstikharaMessage(ayah: AyahWithTranslation, result: IstikharaResult): string {
-    const header = '📿 *استخاره*';
     const surahName = ayah.ayah.surah.name;
-    const ayahRef = `${surahName} ${ayah.ayah.surah.number}:${ayah.ayah.numberInSurah}`;
-    const ayahSection = [
-      `*${escapeMarkdown(ayahRef)}*`,
-      '',
-      escapeMarkdown(ayah.ayah.text),
-      ...(ayah.translation
-        ? ['', `_${escapeMarkdown(cleanPlainText(ayah.translation.text))}_`]
-        : []),
-    ].join('\n');
+    const ayahNo = toPersianDigits(ayah.ayah.numberInSurah);
     const lines = [
-      `*نتیجه استخاره:* ${escapeMarkdown(result.verdict)}`,
-      `*نتیجه کلی:* ${escapeMarkdown(result.general)}`,
-      `*نتیجه ازدواج:* ${escapeMarkdown(result.marriage)}`,
-      `*نتیجه معامله:* ${escapeMarkdown(result.transaction)}`,
+      '<b>📿 استخاره</b>',
+      '',
+      `<b>${escapeHtml(surahName)}</b>`,
+      `آیه ${ayahNo}`,
+      '',
+      `<blockquote><b>${escapeHtml(ayah.ayah.text)}</b></blockquote>`,
     ];
 
-    return `${header}\n\n${ayahSection}\n\n${lines.join('\n')}`;
+    if (ayah.translation) {
+      lines.push('', escapeHtml(cleanPlainText(ayah.translation.text)));
+    }
+
+    lines.push(
+      '',
+      `<b>نتیجه استخاره</b>\n${escapeHtml(result.verdict)}`,
+      '',
+      `<b>نتیجه کلی</b>\n${escapeHtml(result.general)}`,
+      '',
+      `<b>ازدواج</b>\n${escapeHtml(result.marriage)}`,
+      '',
+      `<b>معامله</b>\n${escapeHtml(result.transaction)}`,
+    );
+
+    return `\u202B${lines.join('\n')}\u202C`;
   }
 }
 
@@ -343,8 +374,12 @@ function cleanPlainText(text: string): string {
     .trim();
 }
 
-function escapeMarkdown(text: string): string {
-  return text.replace(/([_*`\[])/g, '\\$1');
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function toPersianDigits(value: number): string {
+  return String(value).replace(/\d/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]);
 }
 
 function randomIstikharaPage(): number {

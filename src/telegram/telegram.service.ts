@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Input, Telegraf } from 'telegraf';
+import { createTelegramProxyAgent, resolveTelegramProxyUrl } from './telegram-proxy';
 
 export interface SendMessageOptions {
   parse_mode?: 'HTML' | 'Markdown' | 'MarkdownV2';
@@ -13,6 +14,8 @@ export interface SendVoiceOptions {
   caption?: string;
   parse_mode?: 'HTML' | 'Markdown' | 'MarkdownV2';
   reply_markup?: any;
+  performer?: string;
+  duration?: number;
 }
 
 @Injectable()
@@ -34,8 +37,17 @@ export class TelegramService {
       throw new Error('TELEGRAM_BOT_TOKEN is not defined');
     }
 
-    this.bot = new Telegraf(token);
-    this.logger.log('✅ Telegraf bot initialized');
+    const proxyAgent = createTelegramProxyAgent();
+    this.bot = new Telegraf(
+      token,
+      proxyAgent ? { telegram: { agent: proxyAgent as never } } : undefined,
+    );
+    const proxyUrl = resolveTelegramProxyUrl();
+    this.logger.log(
+      proxyUrl
+        ? `✅ Telegraf bot initialized via proxy ${proxyUrl}`
+        : '✅ Telegraf bot initialized',
+    );
   }
 
   /**
@@ -92,7 +104,7 @@ export class TelegramService {
         {
           ...options,
           title: 'تلاوت آیه',
-          performer: 'محمد صدیق المنشاوی',
+          ...(options?.performer ? { performer: options.performer } : {}),
         },
       );
       this.logger.debug(`Audio sent to ${chatId}`);
