@@ -320,7 +320,7 @@ export class QuranService {
     const surahName = ayah.ayah.surah.name;
     const ayahNo = toPersianDigits(ayah.ayah.numberInSurah);
     const lines = [
-      `<b>📖 ${escapeHtml(surahName)}</b>`,
+      `📖 ${escapeHtml(surahName)}`,
       `آیه ${ayahNo}`,
       '',
       formatArabicAyahHtml(ayah.ayah.text),
@@ -339,7 +339,7 @@ export class QuranService {
     const lines = [
       '<b>📿 استخاره</b>',
       '',
-      `<b>${escapeHtml(surahName)}</b>`,
+      escapeHtml(surahName),
       `آیه ${ayahNo}`,
       '',
       formatArabicAyahHtml(ayah.ayah.text),
