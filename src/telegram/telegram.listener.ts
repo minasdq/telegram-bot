@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { UserService } from '../users/user.service';
 import { AyahQueueProducer } from '../queue/producers/ayah-queue.producer';
+import { TelegramService } from './telegram.service';
 import { Context, Telegraf } from 'telegraf';
 import {
   istikharaConfirmationKeyboard,
@@ -16,6 +18,8 @@ export class TelegramListener {
   constructor(
     private readonly userService: UserService,
     private readonly ayahQueueProducer: AyahQueueProducer,
+    private readonly telegramService: TelegramService,
+    private readonly configService: ConfigService,
   ) {}
 
   /**
@@ -26,12 +30,15 @@ export class TelegramListener {
     bot.start(this.handleStart.bind(this));
     bot.command('ayah', (ctx) => this.handleAyahCommand(ctx));
     bot.command('estekhare', (ctx) => this.handleIstikharaCommand(ctx));
+    bot.command('myid', (ctx) => this.handleMyIdCommand(ctx));
+    bot.command('stats', (ctx) => this.handleStatsCommand(ctx));
 
     void bot.telegram
       .setMyCommands([
         { command: 'start', description: 'شروع / Start' },
         { command: 'ayah', description: 'دریافت آیه' },
         { command: 'estekhare', description: 'استخاره' },
+        { command: 'myid', description: 'نمایش آیدی عددی' },
       ])
       .catch((error) => this.logger.error('Failed to set bot commands', error));
 
@@ -62,7 +69,7 @@ export class TelegramListener {
 
       this.logger.log(`User ${chatId} started the bot`);
 
-      await this.userService.getOrCreateUser(chatId);
+      await this.ensureUser(ctx, chatId);
       await ctx.reply(MESSAGES.fa.welcome, {
         parse_mode: 'Markdown',
         reply_markup: mainMenuKeyboard(),
@@ -91,19 +98,24 @@ export class TelegramListener {
 
       this.logger.debug(`Received message from ${chatId}: ${text}`);
 
-      // Ensure user exists
-      const user = await this.userService.getOrCreateUser(chatId);
+      await this.ensureUser(ctx, chatId);
 
       if (text.toLowerCase().startsWith('/')) {
-        if (text.toLowerCase().startsWith('/start')) {
+        const command = text.split(/\s+/)[0].toLowerCase().replace(/@\w+$/, '');
+        if (command === '/start') {
           return this.handleStart(ctx);
+        }
+        if (command === '/myid') {
+          return this.handleMyIdCommand(ctx);
+        }
+        if (command === '/stats') {
+          return this.handleStatsCommand(ctx);
         }
         return;
       }
 
       const menuAction = matchMenuAction(text);
       if (menuAction === 'ayah') {
-        await this.replyWithMenu(ctx, MESSAGES.fa.queueAdded);
         await this.ayahQueueProducer.addAyahJob(chatId, 'user_requested');
         return;
       }
@@ -126,8 +138,7 @@ export class TelegramListener {
         return;
       }
 
-      await this.userService.getOrCreateUser(chatId);
-      await this.replyWithMenu(ctx, MESSAGES.fa.queueAdded);
+      await this.ensureUser(ctx, chatId);
       await this.ayahQueueProducer.addAyahJob(chatId, 'user_requested');
     } catch (error) {
       this.logger.error('Error in handleAyahCommand', error);
@@ -142,12 +153,41 @@ export class TelegramListener {
         return;
       }
 
-      await this.userService.getOrCreateUser(chatId);
+      await this.ensureUser(ctx, chatId);
       await this.showIstikharaPreparation(ctx);
     } catch (error) {
       this.logger.error('Error in handleIstikharaCommand', error);
       await this.replyWithMenu(ctx, MESSAGES.fa.errorMessage);
     }
+  }
+
+  private async handleMyIdCommand(ctx: Context) {
+    const chatId = ctx.chat?.id;
+    if (!chatId) {
+      return;
+    }
+
+    await ctx.reply(`آیدی عددی شما:\n\`${chatId}\``, {
+      parse_mode: 'Markdown',
+      reply_markup: mainMenuKeyboard(),
+    });
+  }
+
+  private async handleStatsCommand(ctx: Context) {
+    const chatId = ctx.chat?.id;
+    if (!chatId) {
+      return;
+    }
+
+    if (!this.isAdmin(chatId)) {
+      await this.replyWithMenu(ctx, MESSAGES.fa.invalidCommand);
+      return;
+    }
+
+    const totalUsers = await this.userService.getUserCount();
+    await ctx.reply(`📊 تعداد کاربران ربات: ${totalUsers}`, {
+      reply_markup: mainMenuKeyboard(),
+    });
   }
 
   private async replyWithMenu(ctx: Context, text: string) {
@@ -189,13 +229,10 @@ export class TelegramListener {
       const data = callbackQuery.data;
       this.logger.log(`Callback query from ${chatId}: ${data}`);
 
-      // Ensure user exists
-      await this.userService.getOrCreateUser(chatId);
+      await this.ensureUser(ctx, chatId);
 
       if (data === 'send_another_ayah' || data.startsWith('send_another_ayah:')) {
-        const queueMsg = MESSAGES.fa.queueAdded;
-        await ctx.answerCbQuery(queueMsg);
-        await this.replyWithMenu(ctx, queueMsg);
+        await ctx.answerCbQuery();
         await this.ayahQueueProducer.addAyahJob(chatId, 'user_requested');
       } else if (data === 'istikhara' || data.startsWith('istikhara:')) {
         await this.showIstikharaPreparation(ctx);
@@ -211,5 +248,59 @@ export class TelegramListener {
       this.logger.error('Error in handleCallbackQuery', error);
       await ctx.answerCbQuery(MESSAGES.fa.errorMessage, { show_alert: true });
     }
+  }
+
+  private async ensureUser(ctx: Context, chatId: number) {
+    const { isNew } = await this.userService.getOrCreateUser(chatId, {
+      firstName: ctx.from?.first_name,
+      username: ctx.from?.username,
+    });
+
+    if (isNew) {
+      await this.notifyAdminAboutNewUser(ctx, chatId);
+    }
+  }
+
+  private async notifyAdminAboutNewUser(ctx: Context, chatId: number) {
+    const adminChatId = this.getAdminChatId();
+    if (!adminChatId) {
+      this.logger.warn('ADMIN_CHAT_ID is not set; skipped new-user notification');
+      return;
+    }
+
+    if (adminChatId === chatId) {
+      return;
+    }
+
+    const totalUsers = await this.userService.getUserCount();
+    const name =
+      [ctx.from?.first_name, ctx.from?.last_name].filter(Boolean).join(' ') || 'بدون نام';
+    const username = ctx.from?.username ? `@${ctx.from.username}` : 'ندارد';
+
+    const message = [
+      '👤 کاربر جدید وارد ربات شد',
+      '',
+      `نام: ${name}`,
+      `یوزرنیم: ${username}`,
+      `آیدی: ${chatId}`,
+      `تعداد کل کاربران: ${totalUsers}`,
+    ].join('\n');
+
+    try {
+      await this.telegramService.sendMessage(adminChatId, message);
+    } catch (error) {
+      this.logger.error('Failed to notify admin about new user', error);
+    }
+  }
+
+  private isAdmin(chatId: number): boolean {
+    const adminChatId = this.getAdminChatId();
+    return adminChatId !== null && adminChatId === chatId;
+  }
+
+  private getAdminChatId(): number | null {
+    const raw = this.configService.get<string | number>('adminChatId');
+    const adminChatId = Number(raw);
+    return Number.isFinite(adminChatId) && adminChatId !== 0 ? adminChatId : null;
   }
 }

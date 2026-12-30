@@ -1,11 +1,18 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Telegraf } from 'telegraf';
+import { Input, Telegraf } from 'telegraf';
 
 export interface SendMessageOptions {
   parse_mode?: 'HTML' | 'Markdown' | 'MarkdownV2';
   reply_markup?: any;
   disable_web_page_preview?: boolean;
+  reply_to_message_id?: number;
+}
+
+export interface SendVoiceOptions {
+  caption?: string;
+  parse_mode?: 'HTML' | 'Markdown' | 'MarkdownV2';
+  reply_markup?: any;
 }
 
 @Injectable()
@@ -48,6 +55,50 @@ export class TelegramService {
       return response;
     } catch (error) {
       this.logger.error(`Error sending message to ${chatId}`, error);
+      throw error;
+    }
+  }
+
+  async sendVoice(
+    chatId: number,
+    audio: Buffer,
+    filename: string,
+    options?: SendVoiceOptions,
+  ): Promise<any> {
+    try {
+      const response = await this.bot.telegram.sendVoice(
+        chatId,
+        Input.fromBuffer(audio, filename),
+        options,
+      );
+      this.logger.debug(`Voice sent to ${chatId}`);
+      return response;
+    } catch (error) {
+      this.logger.warn(`Voice send failed for ${chatId}, trying audio message`, error);
+      return this.sendAudio(chatId, audio, filename, options);
+    }
+  }
+
+  async sendAudio(
+    chatId: number,
+    audio: Buffer,
+    filename: string,
+    options?: SendVoiceOptions,
+  ): Promise<any> {
+    try {
+      const response = await this.bot.telegram.sendAudio(
+        chatId,
+        Input.fromBuffer(audio, filename),
+        {
+          ...options,
+          title: 'تلاوت آیه',
+          performer: 'محمد صدیق المنشاوی',
+        },
+      );
+      this.logger.debug(`Audio sent to ${chatId}`);
+      return response;
+    } catch (error) {
+      this.logger.error(`Error sending audio to ${chatId}`, error);
       throw error;
     }
   }

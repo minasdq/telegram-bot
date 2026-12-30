@@ -2,8 +2,12 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios, { AxiosInstance } from 'axios';
 import { AyahWithTranslation, IstikharaResult, SurahData } from './quran.interface';
+import { isMeaningfulDailyAyah, pickRandomGuidanceAyah } from './guidance-ayahs';
 
 const PERSIAN_TRANSLATION_ID = 135;
+const MAKAREM_EDITION = 'fa.makarem';
+const UTHMANI_EDITION = 'quran-uthmani';
+const ALQURAN_CLOUD_BASE_URL = 'https://api.alquran.cloud/v1';
 
 const AVINY_ISTIKHARA_URL = 'https://www.aviny.com/fa/%D8%A7%D8%B3%D8%AA%D8%AE%D8%A7%D8%B1%D9%87';
 const ISTIKHARA_PAGE_MIN = 1;
@@ -11,17 +15,26 @@ const ISTIKHARA_PAGE_MAX = 602;
 
 const VERSE_FIELDS = 'text_uthmani,translations';
 const TRANSLATION_FIELDS = 'text';
+const MINSHAWI_AUDIO_SOURCES = [
+  'https://everyayah.com/data/Minshawy_Murattal_128kbps',
+  'https://verses.quran.com/Minshawi/Murattal/mp3',
+];
 
 @Injectable()
 export class QuranService {
   private readonly logger = new Logger(QuranService.name);
   private readonly axiosInstance: AxiosInstance;
+  private readonly makaremClient: AxiosInstance;
   private surahCache: SurahData[] = [];
 
   constructor(private configService: ConfigService) {
     this.axiosInstance = axios.create({
       baseURL: this.configService.get('quranApi.baseUrl'),
       timeout: 10000,
+    });
+    this.makaremClient = axios.create({
+      baseURL: ALQURAN_CLOUD_BASE_URL,
+      timeout: 12000,
     });
   }
 
@@ -55,54 +68,101 @@ export class QuranService {
   }
 
   /**
-   * Get random Ayah with translation
+   * Get a random guidance Ayah with a fluent Persian translation
    */
   async getRandomAyah(): Promise<AyahWithTranslation> {
-    try {
-      const surahs = await this.getSurahs();
+    let lastError: unknown;
 
-      const response = await this.axiosInstance.get<{ verse: any }>(
-        `/verses/random?translations=${PERSIAN_TRANSLATION_ID}&fields=${VERSE_FIELDS}&translation_fields=${TRANSLATION_FIELDS}`,
-      );
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const { surahNumber, ayahNumber } = pickRandomGuidanceAyah();
 
-      const ayahData = response.data.verse;
-      if (!ayahData) {
-        throw new Error('No Ayahs found');
+      try {
+        const ayah = await this.getAyahByReference(surahNumber, ayahNumber);
+        if (isMeaningfulDailyAyah(ayah.ayah.text, ayah.translation?.text)) {
+          return ayah;
+        }
+      } catch (error) {
+        lastError = error;
+        this.logger.warn(`Failed to fetch guidance ayah ${surahNumber}:${ayahNumber}`, error);
       }
-
-      const surahNumber = parseInt(ayahData.verse_key.split(':')[0], 10);
-      const surah = surahs.find((s) => s.number === surahNumber);
-
-      return this.mapVerseToAyah(ayahData, surahNumber, surah);
-    } catch (error) {
-      this.logger.error('Error fetching random Ayah', error);
-      throw error;
     }
+
+    this.logger.error('Unable to fetch a meaningful Ayah after retries', lastError);
+    throw lastError instanceof Error ? lastError : new Error('No meaningful Ayah found');
   }
 
   /**
    * Get specific Ayah by reference (Surah:Ayah)
    */
-  async getAyahByReference(
+  async getAyahByReference(surahNumber: number, ayahNumber: number): Promise<AyahWithTranslation> {
+    try {
+      return await this.fetchMakaremAyah(surahNumber, ayahNumber);
+    } catch (error) {
+      this.logger.warn(
+        `Makarem translation unavailable for ${surahNumber}:${ayahNumber}, falling back`,
+        error,
+      );
+      return this.fetchFallbackAyah(surahNumber, ayahNumber);
+    }
+  }
+
+  private async fetchMakaremAyah(
     surahNumber: number,
     ayahNumber: number,
   ): Promise<AyahWithTranslation> {
-    try {
-      const response = await this.axiosInstance.get<{ verse: any }>(
-        `/verses/by_key/${surahNumber}:${ayahNumber}?translations=${PERSIAN_TRANSLATION_ID}&fields=${VERSE_FIELDS}&translation_fields=${TRANSLATION_FIELDS}`,
-      );
+    const response = await this.makaremClient.get<{
+      data: Array<{
+        number: number;
+        text: string;
+        numberInSurah: number;
+        surah: { number: number; name: string; englishName: string };
+        edition: { identifier: string };
+      }>;
+    }>(`/ayah/${surahNumber}:${ayahNumber}/editions/${UTHMANI_EDITION},${MAKAREM_EDITION}`);
 
-      const ayahData = response.data.verse;
-      if (!ayahData) {
-        throw new Error('Ayah not found');
-      }
+    const editions = response.data.data || [];
+    const arabic = editions.find((item) => item.edition.identifier === UTHMANI_EDITION);
+    const persian = editions.find((item) => item.edition.identifier === MAKAREM_EDITION);
 
-      const surah = (await this.getSurahs()).find((s) => s.number === surahNumber);
-      return this.mapVerseToAyah(ayahData, surahNumber, surah);
-    } catch (error) {
-      this.logger.error('Error fetching Ayah by reference', error);
-      throw error;
+    if (!arabic?.text) {
+      throw new Error('Ayah not found');
     }
+
+    return {
+      ayah: {
+        id: arabic.number,
+        numberInSurah: arabic.numberInSurah,
+        surah: {
+          number: arabic.surah.number,
+          name: arabic.surah.name,
+          englishName: arabic.surah.englishName,
+        },
+        text: arabic.text.replace(/^\uFEFF/, ''),
+      },
+      translation: persian?.text
+        ? {
+            text: cleanPlainText(persian.text),
+            language: 'fa',
+          }
+        : undefined,
+    };
+  }
+
+  private async fetchFallbackAyah(
+    surahNumber: number,
+    ayahNumber: number,
+  ): Promise<AyahWithTranslation> {
+    const response = await this.axiosInstance.get<{ verse: any }>(
+      `/verses/by_key/${surahNumber}:${ayahNumber}?translations=${PERSIAN_TRANSLATION_ID}&fields=${VERSE_FIELDS}&translation_fields=${TRANSLATION_FIELDS}`,
+    );
+
+    const ayahData = response.data.verse;
+    if (!ayahData) {
+      throw new Error('Ayah not found');
+    }
+
+    const surah = (await this.getSurahs()).find((s) => s.number === surahNumber);
+    return this.mapVerseToAyah(ayahData, surahNumber, surah);
   }
 
   private mapVerseToAyah(
@@ -123,7 +183,7 @@ export class QuranService {
       },
       translation: ayahData.translations?.[0]
         ? {
-            text: ayahData.translations[0].text,
+            text: cleanPlainText(ayahData.translations[0].text),
             language: 'fa',
           }
         : undefined,
@@ -171,18 +231,65 @@ export class QuranService {
   }
 
   private async getFirstAyahOnPage(page: number): Promise<AyahWithTranslation> {
-    const response = await this.axiosInstance.get<{ verses: any[] }>(
-      `/verses/by_page/${page}?translations=${PERSIAN_TRANSLATION_ID}&fields=${VERSE_FIELDS}&translation_fields=${TRANSLATION_FIELDS}`,
-    );
+    try {
+      const response = await this.makaremClient.get<{
+        data: { ayahs: Array<{ surah: { number: number }; numberInSurah: number }> };
+      }>(`/page/${page}/${UTHMANI_EDITION}`);
 
-    const ayahData = [...(response.data.verses || [])].sort((a, b) => a.id - b.id)[0];
-    if (!ayahData?.verse_key) {
-      throw new Error(`No verse found on page ${page}`);
+      const firstAyah = [...(response.data.data.ayahs || [])].sort(
+        (a, b) => a.surah.number - b.surah.number || a.numberInSurah - b.numberInSurah,
+      )[0];
+
+      if (!firstAyah) {
+        throw new Error(`No verse found on page ${page}`);
+      }
+
+      return this.getAyahByReference(firstAyah.surah.number, firstAyah.numberInSurah);
+    } catch (error) {
+      this.logger.warn(`Falling back to Quran.com for page ${page}`, error);
+      const response = await this.axiosInstance.get<{ verses: any[] }>(
+        `/verses/by_page/${page}?translations=${PERSIAN_TRANSLATION_ID}&fields=${VERSE_FIELDS}&translation_fields=${TRANSLATION_FIELDS}`,
+      );
+
+      const ayahData = [...(response.data.verses || [])].sort((a, b) => a.id - b.id)[0];
+      if (!ayahData?.verse_key) {
+        throw new Error(`No verse found on page ${page}`);
+      }
+
+      const surahNumber = parseInt(ayahData.verse_key.split(':')[0], 10);
+      const ayahNumber = parseInt(ayahData.verse_key.split(':')[1], 10);
+      return this.getAyahByReference(surahNumber, ayahNumber);
+    }
+  }
+
+  async downloadMinshawiRecitation(
+    surahNumber: number,
+    ayahNumber: number,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const filename = `${String(surahNumber).padStart(3, '0')}${String(ayahNumber).padStart(3, '0')}.mp3`;
+    let lastError: unknown;
+
+    for (const baseUrl of MINSHAWI_AUDIO_SOURCES) {
+      try {
+        const response = await axios.get<ArrayBuffer>(`${baseUrl}/${filename}`, {
+          responseType: 'arraybuffer',
+          timeout: 20000,
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+        });
+
+        const buffer = Buffer.from(response.data);
+        if (buffer.length < 1000) {
+          throw new Error('Recitation file is too small');
+        }
+
+        return { buffer, filename: `minshawi-${filename}` };
+      } catch (error) {
+        lastError = error;
+        this.logger.warn(`Minshawi audio unavailable from ${baseUrl}/${filename}`, error);
+      }
     }
 
-    const surahNumber = parseInt(ayahData.verse_key.split(':')[0], 10);
-    const surah = (await this.getSurahs()).find((item) => item.number === surahNumber);
-    return this.mapVerseToAyah(ayahData, surahNumber, surah);
+    throw lastError instanceof Error ? lastError : new Error('Minshawi recitation unavailable');
   }
 
   /**
@@ -202,10 +309,7 @@ export class QuranService {
     return message;
   }
 
-  formatIstikharaMessage(
-    ayah: AyahWithTranslation,
-    result: IstikharaResult,
-  ): string {
+  formatIstikharaMessage(ayah: AyahWithTranslation, result: IstikharaResult): string {
     const header = '📿 *استخاره*';
     const surahName = ayah.ayah.surah.name;
     const ayahRef = `${surahName} ${ayah.ayah.surah.number}:${ayah.ayah.numberInSurah}`;

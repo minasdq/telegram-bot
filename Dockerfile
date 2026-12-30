@@ -21,8 +21,9 @@ FROM node:18-alpine
 
 WORKDIR /app
 
-# Install dumb-init for proper signal handling
-RUN apk add --no-cache dumb-init
+# Install dumb-init for proper signal handling and timezone data
+RUN apk add --no-cache dumb-init tzdata
+ENV TZ=Asia/Tehran
 
 # Copy package files
 COPY package*.json ./

@@ -19,7 +19,11 @@ async function bootstrap() {
   await app.listen(port);
   logger.log(`Application is running on port ${port}`);
   logger.log(`Telegram Bot Token: ${token.substring(0, 10)}...`);
-  logger.log(`Daily Ayah sending at ${hour}:${String(minute).padStart(2, '0')}`);
+  logger.log(`Daily Ayah sending at ${hour}:${String(minute).padStart(2, '0')} (Asia/Tehran)`);
+  const adminChatId = configService.get<string>('adminChatId');
+  if (!adminChatId) {
+    logger.warn('ADMIN_CHAT_ID is not set; new-user notifications are disabled');
+  }
 }
 
 bootstrap();
