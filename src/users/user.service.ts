@@ -137,8 +137,8 @@ export class UserService implements OnModuleInit, OnModuleDestroy {
     const host = this.configService.get<string>('redis.host', 'localhost');
     const port = this.configService.get<number>('redis.port', 6379);
     const db = this.configService.get<number>('redis.db', 0);
-    const username = process.env.REDIS_USERNAME;
-    const password = process.env.REDIS_PASSWORD;
+    const username = this.configService.get<string>('redis.username');
+    const password = this.configService.get<string>('redis.password');
 
     try {
       this.redis = createClient({

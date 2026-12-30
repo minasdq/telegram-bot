@@ -18,7 +18,9 @@ async function bootstrap() {
 
   await app.listen(port);
   logger.log(`Application is running on port ${port}`);
-  logger.log(`Telegram Bot Token: ${token.substring(0, 10)}...`);
+  if (configService.get<string>('nodeEnv') !== 'production') {
+    logger.log(`Telegram Bot Token: ${token.substring(0, 10)}...`);
+  }
   logger.log(`Daily Ayah sending at ${hour}:${String(minute).padStart(2, '0')} (Asia/Tehran)`);
   const adminChatId = configService.get<string>('adminChatId');
   if (!adminChatId) {

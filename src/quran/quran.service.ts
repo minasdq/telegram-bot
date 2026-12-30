@@ -277,7 +277,8 @@ export class QuranService {
         });
 
         const buffer = Buffer.from(response.data);
-        if (buffer.length < 1000) {
+        const minBytes = filename.endsWith('.opus') ? 400 : 1000;
+        if (buffer.length < minBytes) {
           throw new Error('Recitation file is too small');
         }
 
@@ -322,14 +323,14 @@ export class QuranService {
       `<b>📖 ${escapeHtml(surahName)}</b>`,
       `آیه ${ayahNo}`,
       '',
-      `<blockquote><b>${escapeHtml(ayah.ayah.text)}</b></blockquote>`,
+      formatArabicAyahHtml(ayah.ayah.text),
     ];
 
     if (ayah.translation) {
       lines.push('', escapeHtml(cleanPlainText(ayah.translation.text)));
     }
 
-    return `\u202B${lines.join('\n')}\u202C`;
+    return lines.join('\n');
   }
 
   formatIstikharaMessage(ayah: AyahWithTranslation, result: IstikharaResult): string {
@@ -341,7 +342,7 @@ export class QuranService {
       `<b>${escapeHtml(surahName)}</b>`,
       `آیه ${ayahNo}`,
       '',
-      `<blockquote><b>${escapeHtml(ayah.ayah.text)}</b></blockquote>`,
+      formatArabicAyahHtml(ayah.ayah.text),
     ];
 
     if (ayah.translation) {
@@ -359,8 +360,13 @@ export class QuranService {
       `<b>معامله</b>\n${escapeHtml(result.transaction)}`,
     );
 
-    return `\u202B${lines.join('\n')}\u202C`;
+    return lines.join('\n');
   }
+}
+
+function formatArabicAyahHtml(text: string): string {
+  const plain = text.replace(/<\/?blockquote[^>]*>/gi, '').trim();
+  return `<b>${escapeHtml(plain)}</b>`;
 }
 
 function cleanPlainText(text: string): string {

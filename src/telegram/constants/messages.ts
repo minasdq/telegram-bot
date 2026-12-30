@@ -124,11 +124,19 @@ export function inputMenuKeyboard() {
 }
 
 export function fitTelegramCaption(text: string, limit = 1024): string {
-  if (text.length <= limit) {
-    return text;
+  const normalized = text.replace(/<\/?blockquote[^>]*>/gi, '');
+  if (normalized.length <= limit) {
+    return normalized;
   }
 
-  return `${text.slice(0, limit - 1)}…`;
+  let cut = normalized.slice(0, limit - 1);
+  const openBold = (cut.match(/<b>/gi) || []).length;
+  const closeBold = (cut.match(/<\/b>/gi) || []).length;
+  if (openBold > closeBold) {
+    cut += '</b>';
+  }
+
+  return `${cut}…`;
 }
 
 export function reciterKeyboard(currentReciterId?: string) {

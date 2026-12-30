@@ -64,6 +64,7 @@ export class TelegramListener {
   private async setBotCommands(bot: Telegraf, attempts = 5) {
     for (let attempt = 1; attempt <= attempts; attempt++) {
       try {
+        await bot.telegram.deleteMyCommands();
         await bot.telegram.setMyCommands([
           { command: 'start', description: 'شروع / Start' },
           { command: 'ayah', description: 'آیه جدید' },

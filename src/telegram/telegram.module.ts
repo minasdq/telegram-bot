@@ -19,10 +19,10 @@ export class TelegramModule implements OnModuleInit, OnModuleDestroy {
     private readonly telegramListener: TelegramListener,
   ) {}
 
-  onModuleInit() {
+  async onModuleInit() {
     const bot = this.telegramService.getBot();
     this.telegramListener.registerHandlers(bot);
-    void this.launchWithRetry(bot);
+    await this.launchWithRetry(bot);
   }
 
   private async launchWithRetry(bot: ReturnType<TelegramService['getBot']>, attempts = 5) {
@@ -38,7 +38,7 @@ export class TelegramModule implements OnModuleInit, OnModuleDestroy {
           error,
         );
         if (attempt === attempts) {
-          return;
+          throw error;
         }
         await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
       }

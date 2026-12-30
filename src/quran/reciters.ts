@@ -21,12 +21,6 @@ export const RECITERS: Reciter[] = [
     ],
   },
   {
-    id: 'abdulbasit',
-    name: 'عبدالباسط عبدالصمد',
-    shortName: 'عبدالباسط',
-    sources: ['https://everyayah.com/data/Abdul_Basit_Murattal_192kbps'],
-  },
-  {
     id: 'shakeri',
     name: 'حامد شاکری',
     shortName: 'شاکری',
@@ -42,6 +36,12 @@ export const RECITERS: Reciter[] = [
     name: 'شهریار پرهیزکار',
     shortName: 'پرهیزکار',
     sources: ['https://everyayah.com/data/Parhizgar_48kbps'],
+  },
+  {
+    id: 'abdulbasit',
+    name: 'عبدالباسط عبدالصمد',
+    shortName: 'عبدالباسط',
+    sources: ['https://everyayah.com/data/Abdul_Basit_Murattal_192kbps'],
   },
 ];
 
@@ -68,16 +68,22 @@ export function recitationDownloadTargets(
   surahNumber: number,
   ayahNumber: number,
 ): Array<{ url: string; filename: string }> {
-  if (reciter.buildUrls) {
-    return reciter.buildUrls(surahNumber, ayahNumber).map((url) => ({
-      url,
-      filename: `${reciter.id}-${url.split('/').pop()!}`,
-    }));
+  const targets = reciter.buildUrls
+    ? reciter.buildUrls(surahNumber, ayahNumber).map((url) => ({
+        url,
+        filename: `${reciter.id}-${url.split('/').pop()!}`,
+      }))
+    : reciter.sources.map((baseUrl) => {
+        const file = recitationFilename(surahNumber, ayahNumber);
+        return {
+          url: `${baseUrl}/${file}`,
+          filename: `${reciter.id}-${file}`,
+        };
+      });
+
+  if (targets.length === 0) {
+    throw new Error(`Reciter "${reciter.id}" has no audio sources configured`);
   }
 
-  const file = recitationFilename(surahNumber, ayahNumber);
-  return reciter.sources.map((baseUrl) => ({
-    url: `${baseUrl}/${file}`,
-    filename: `${reciter.id}-${file}`,
-  }));
+  return targets;
 }
