@@ -1,8 +1,46 @@
-const RLM = '\u200F';
-
-const rtl = (text: string) => {
-  return `${RLM}${text}`;
+type MessageEntity = {
+  type: 'bold' | 'italic' | 'blockquote';
+  offset: number;
+  length: number;
 };
+
+type FormattedLine = {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  quote?: boolean;
+};
+
+function buildFormattedMessage(lines: Array<FormattedLine | ''>) {
+  let text = '';
+  const entities: MessageEntity[] = [];
+
+  lines.forEach((line, index) => {
+    if (index > 0) {
+      text += '\n';
+    }
+
+    if (!line || !line.text) {
+      return;
+    }
+
+    const offset = text.length;
+    text += line.text;
+    const length = line.text.length;
+
+    if (line.quote) {
+      entities.push({ type: 'blockquote', offset, length });
+    }
+    if (line.bold) {
+      entities.push({ type: 'bold', offset, length });
+    }
+    if (line.italic) {
+      entities.push({ type: 'italic', offset, length });
+    }
+  });
+
+  return { text, entities };
+}
 
 export const MESSAGES = {
   fa: {
@@ -12,26 +50,27 @@ export const MESSAGES = {
     errorMessage: '❌ مشکلی پیش آمد. لطفا دوباره امتحان کنید.',
     invalidCommand: '❌ فرمان نامعلوم. لطفا از منوی پایین استفاده کنید.',
 
-    istikharaQueued: '📿 استخاره در حال آماده‌سازی است. لطفا منتظر بمانید...',
-    istikharaPreparation:
-      RLM +
-      [
-        rtl('<b>آداب استخاره</b>'),
-        '',
-        rtl('<b>سوره اخلاص (سه مرتبه):</b>'),
-        rtl('<blockquote><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></blockquote>'),
-        rtl(
-          '<blockquote><b>﴿ قُلْ هُوَ اللَّهُ أَحَدٌ ۞ اللَّهُ الصَّمَدُ ۞ لَمْ يَلِدْ وَلَمْ يُولَدْ ۞ وَلَمْ يَكُنْ لَهُ كُفُوًا أَحَدٌ ﴾</b></blockquote>',
-        ),
-        '',
-        rtl('<b>صلوات (سه مرتبه):</b>'),
-        rtl('<blockquote><i>اللّهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَآلِ مُحَمَّدٍ</i></blockquote>'),
-        '',
-        rtl('<b>دعای مخصوص استخاره:</b>'),
-        rtl(
-          '<blockquote><i>اللّٰهُمَّ إِنِّی تَفَأَّلْتُ بِکِتابِکَ، وَتَوَکَّلْتُ عَلَیْکَ، فَأَرِنِی مِنْ کِتابِکَ مَا هُوَ مَکْتُومٌ مِنْ سِرِّکَ الْمَکْنُونِ فِی غَیْبِکَ.</i></blockquote>',
-        ),
-      ].join('\n'),
+    istikharaPreparation: buildFormattedMessage([
+      { text: 'آداب استخاره', bold: true },
+      '',
+      { text: 'سوره اخلاص (سه مرتبه):', bold: true },
+      { text: 'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ', bold: true, quote: true },
+      {
+        text: '﴿ قُلْ هُوَ اللَّهُ أَحَدٌ ۞ اللَّهُ الصَّمَدُ ۞ لَمْ يَلِدْ وَلَمْ يُولَدْ ۞ وَلَمْ يَكُنْ لَهُ كُفُوًا أَحَدٌ ﴾',
+        bold: true,
+        quote: true,
+      },
+      '',
+      { text: 'صلوات (سه مرتبه):', bold: true },
+      { text: 'اللّهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَآلِ مُحَمَّدٍ', italic: true, quote: true },
+      '',
+      { text: 'دعای مخصوص استخاره:', bold: true },
+      {
+        text: 'اللّٰهُمَّ إِنِّی تَفَأَّلْتُ بِکِتابِکَ، وَتَوَکَّلْتُ عَلَیْکَ، فَأَرِنِی مِنْ کِتابِکَ مَا هُوَ مَکْتُومٌ مِنْ سِرِّکَ الْمَکْنُونِ فِی غَیْبِکَ.',
+        italic: true,
+        quote: true,
+      },
+    ]),
   },
 };
 

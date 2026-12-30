@@ -201,8 +201,8 @@ export class TelegramListener {
       await ctx.answerCbQuery();
     }
 
-    await ctx.reply(MESSAGES.fa.istikharaPreparation, {
-      parse_mode: 'HTML',
+    await ctx.reply(MESSAGES.fa.istikharaPreparation.text, {
+      entities: MESSAGES.fa.istikharaPreparation.entities,
       reply_markup: istikharaConfirmationKeyboard(),
     });
   }
@@ -211,7 +211,6 @@ export class TelegramListener {
     await this.ayahQueueProducer.addAyahJob(chatId, 'istikhara');
     await ctx.answerCbQuery();
     await ctx.editMessageReplyMarkup({ inline_keyboard: [] });
-    await this.replyWithMenu(ctx, MESSAGES.fa.istikharaQueued);
   }
 
   /**
