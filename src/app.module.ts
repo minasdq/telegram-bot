@@ -35,8 +35,8 @@ import { SchedulerModule } from './scheduler/scheduler.module';
     QuranModule,
     TelegramCoreModule,
     QueueModule,
-    TelegramModule,
     SchedulerModule,
+    TelegramModule,
   ],
 })
 export class AppModule {}

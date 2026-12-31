@@ -1,4 +1,10 @@
-import { Logger, Module, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import {
+  Logger,
+  Module,
+  OnApplicationBootstrap,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import { TelegramCoreModule } from './telegram-core.module';
 import { TelegramListener } from './telegram.listener';
 import { UsersModule } from '../users/users.module';
@@ -11,7 +17,7 @@ import { TelegramService } from './telegram.service';
   providers: [TelegramListener],
   exports: [TelegramCoreModule, TelegramListener],
 })
-export class TelegramModule implements OnModuleInit, OnModuleDestroy {
+export class TelegramModule implements OnModuleInit, OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(TelegramModule.name);
 
   constructor(
@@ -19,10 +25,17 @@ export class TelegramModule implements OnModuleInit, OnModuleDestroy {
     private readonly telegramListener: TelegramListener,
   ) {}
 
-  async onModuleInit() {
+  onModuleInit() {
     const bot = this.telegramService.getBot();
     this.telegramListener.registerHandlers(bot);
-    await this.launchWithRetry(bot);
+  }
+
+  onApplicationBootstrap() {
+    const bot = this.telegramService.getBot();
+    void this.launchWithRetry(bot).catch((error) => {
+      this.logger.error('Fatal: Telegram bot failed to start', error);
+      process.exit(1);
+    });
   }
 
   private async launchWithRetry(bot: ReturnType<TelegramService['getBot']>, attempts = 5) {
